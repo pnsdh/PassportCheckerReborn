@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 
 namespace PassportCheckerReborn.Windows;
 
-public partial class MainWindow : Window, IDisposable
+public partial class MainWindow : M3FoldWindow, IDisposable
 {
     private enum Page
     {
@@ -32,37 +32,38 @@ public partial class MainWindow : Window, IDisposable
     private const string TomestoneAccountUrl = "https://tomestone.gg/profile/account";
     private const string CidClearPopupId = "###cid_clear_confirm";
 
-    /// <summary>Content width (unscaled) below which the navigation drawer collapses to an icon rail.</summary>
-    private const float DrawerLayoutWidth = 620f;
-    private const float DrawerWidth = 188f;
-    private const float RailWidth = 84f;
+    private const string BrandName = "Passport Checker";
+    private const float BrandLogoSize = 40f;
 
-    /// <summary>How long a guide's copy button reads "Copied" after a click, in seconds.</summary>
-    private const double CopiedFeedbackSeconds = 1.5;
+    /// <summary>Content width (unscaled) below which the navigation drawer collapses to an icon rail.</summary>
+    private const float DrawerLayoutWidth = 600f;
+    private const float DrawerMinWidth = 190f;
+    private const float RailWidth = 84f;
 
     private static readonly string[] OverlayPositionNames = Enum.GetNames<PartyListOverlayPosition>();
 
-    /// <summary>The unit suffixes the settings sliders use; the widest sets the shared readout gutter.</summary>
-    private static readonly string[] SliderUnits = [" s", " days", " h", "%"];
-
-    /// <summary>The text size steps offered on the Appearance page.</summary>
+    /// <summary>The text size steps offered on the Appearance page, and the default among them.</summary>
     private static readonly float[] TextScaleSteps = [1.0f, 1.1f, 1.2f, 1.35f];
+    private const float DefaultTextScale = 1.1f;
 
+    private const float ScaleStep = 0.05f;
+    private const float MotionStepPercent = 5f;
+
+    // Upstream's presets (fab7161); names go through Loc.T when drawn.
     private static readonly (string Name, Vector4 Color)[] AccentPresets =
     [
-        ("Crimson (default)", M3.DefaultSeed),
-        ("Sapphire", M3ColorMath.FromRgb(0x2F6DB5)),
+        ("Blue (default)", Configuration.DefaultAccentColor),
+        ("Ocean", M3ColorMath.FromRgb(0x2F6DB5)),
         ("Teal", M3ColorMath.FromRgb(0x00897B)),
         ("Forest", M3ColorMath.FromRgb(0x3E8E41)),
         ("Amber", M3ColorMath.FromRgb(0xC98A00)),
         ("Violet", M3ColorMath.FromRgb(0x7E57C2)),
-        ("Rose", M3ColorMath.FromRgb(0xC2185B)),
+        ("Crimson", M3.DefaultSeed),
     ];
 
     private readonly PassportCheckerReborn plugin;
     private readonly string version = typeof(MainWindow).Assembly.GetName().Version?.ToString() ?? "?";
 
-    private M3Style.Scope? theme;
     private Page page = Page.General;
 
     // Sliders and colour pickers change the config every frame while dragged, so their writes to
@@ -83,17 +84,10 @@ public partial class MainWindow : Window, IDisposable
     private bool fflogsUsageInProgress;
     private bool fflogsUsageRequested;
 
-    private string? copiedId;
-    private double copiedAt;
-
     public MainWindow(PassportCheckerReborn plugin)
-        : base("Passport Checker Reborn (Custom) – Settings###PassportCheckerRebornSettings", BaseFlags)
+        : base("Passport Checker Reborn (Custom) – Settings###PassportCheckerRebornSettings", "PCR", DefaultSize, DefaultSizeConstraints)
     {
         this.plugin = plugin;
-
-        Size = DefaultSize;
-        SizeCondition = ImGuiCond.FirstUseEver;
-        SizeConstraints = DefaultSizeConstraints;
 
         // Dalamud offers these from the title bar, which this window no longer has (see MainWindow_WindowBar).
         AllowPinning = false;
@@ -109,7 +103,7 @@ public partial class MainWindow : Window, IDisposable
     private static Vector4 Muted => M3.Alpha(M3.Scheme.OnSurfaceVariant, 0.9f);
 
     /// <summary>Horizontal padding inside <see cref="M3SettingRow"/>, used to line other content up with row text.</summary>
-    private static float RowInset => 12f * M3.Scale;
+    private static float RowInset => M3Style.Spacing(12f, 8f);
 
     /// <summary>Tomestone.gg has no data for the Korean data centres, so its page is hidden on the KR client.</summary>
     private static bool TomestoneAvailable => !PassportCheckerReborn.IsKoreanClient;
@@ -126,37 +120,39 @@ public partial class MainWindow : Window, IDisposable
         IsClickthrough = false;
     }
 
-    // The theme goes on before ImGui.Begin, which draws the window's own background and rounding.
-    public override void PreDraw()
-    {
-        theme = M3Style.Push();
-        PrepareFold();
-    }
-
-    public override void PostDraw()
-    {
-        // Draw pops these as soon as Begin has them, but Draw is skipped when Begin returns false.
-        fold.PopStyle();
-        theme?.Dispose();
-        theme = null;
-    }
-
     public override void OnClose()
     {
-        if (savePending)
-        {
-            Configuration.Save();
-            savePending = false;
-        }
+        FlushSave();
 
         M3Motion.Reset();
         M3CardHost.Reset();
 
         // Closed while folded, the window next opens unfolded.
-        fold.Reset();
+        base.OnClose();
     }
 
-    public override void Draw()
+    protected override void DrawLast()
+    {
+        if (!ImGui.IsAnyItemActive())
+        {
+            FlushSave();
+        }
+    }
+
+    private void FlushSave()
+    {
+        if (!savePending)
+        {
+            return;
+        }
+
+        Configuration.Save();
+        savePending = false;
+    }
+
+    // Laid out at the window's open rect even while it folds, so the window shrinks over the page
+    // rather than the page reflowing to fit it.
+    protected override void DrawOpen()
     {
         // Body text follows the text size setting.
         using var bodyFont = ImRaii.PushFont(M3.Body);
@@ -166,44 +162,15 @@ public partial class MainWindow : Window, IDisposable
             page = Page.General;
         }
 
-        fold.BeginDraw();
-
-        var folded = fold.Amount;
-        if (folded < 1f)
-        {
-            using var alpha = ImRaii.PushStyle(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * (1f - MathF.Min(1f, folded * 1.4f)));
-            DrawBackdrop(fold.Rounding);
-
-            var (openPos, openSize) = fold.OpenRect();
-            DrawContent(openPos, openSize);
-        }
-
-        DrawWindowBar();
-
-        if (savePending && !ImGui.IsAnyItemActive())
-        {
-            Configuration.Save();
-            savePending = false;
-        }
-    }
-
-    // Laid out at the window's open rect even while it folds, so the window shrinks over the page
-    // rather than the page reflowing to fit it.
-    private void DrawContent(Vector2 openPos, Vector2 openSize)
-    {
-        var padding = fold.OpenPadding;
-        ImGui.SetCursorScreenPos(openPos + padding);
-        using var content = ImRaii.Child("##pcr_window_content", Vector2.Max(Vector2.One, openSize - (padding * 2f)), false,
-            ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoBackground);
-        if (!content)
-        {
-            return;
-        }
-
         var scale = M3.Scale;
         var available = ImGui.GetContentRegionAvail();
         var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var navWidth = (available.X >= DrawerLayoutWidth * scale ? DrawerWidth : RailWidth) * scale;
+        var items = BuildNavItems();
+        var iconsOnly = Configuration.UiIconSidebar;
+        var expanded = !iconsOnly && available.X >= DrawerLayoutWidth * scale;
+        var navWidth = iconsOnly ? MathF.Min(IconStripWidth, available.X * 0.3f)
+            : expanded ? MathF.Min(DrawerWidth(items), available.X * 0.4f)
+            : MathF.Min(RailWidth * scale, available.X * 0.3f);
 
         var origin = ImGui.GetCursorScreenPos();
         var dividerX = origin.X + navWidth + (spacing * 0.5f);
@@ -212,38 +179,39 @@ public partial class MainWindow : Window, IDisposable
             new Vector2(dividerX, origin.Y + available.Y),
             M3.U32(M3.Scheme.OutlineVariant, 0.45f), 1f * scale);
 
-        DrawNavigation(navWidth);
+        DrawNavigation(items, navWidth, expanded, iconsOnly);
         ImGui.SameLine(0f, spacing);
         DrawBody();
-    }
-
-    /// <summary>A soft tonal wash across the top of the window, following its rounded corners.</summary>
-    private static void DrawBackdrop(float rounding)
-    {
-        var s = M3.Scheme;
-        var drawList = ImGui.GetWindowDrawList();
-        var pos = ImGui.GetWindowPos();
-        var size = ImGui.GetWindowSize();
-        var top = M3.Alpha(s.SurfaceContainer, 0.65f);
-
-        var min = pos;
-        var max = new Vector2(pos.X + size.X, pos.Y + MathF.Min(200f * M3.Scale, size.Y));
-        rounding = MathF.Min(rounding, (max.Y - min.Y) * 0.5f);
-
-        drawList.PushClipRect(pos, pos + size, false);
-        if (rounding > 0f)
-        {
-            drawList.AddRectFilled(min, new Vector2(max.X, min.Y + rounding), M3.U32(top), rounding, ImDrawFlags.RoundCornersTop);
-        }
-
-        M3Draw.VerticalGradient(drawList, new Vector2(min.X, min.Y + rounding), max, top, M3.Alpha(s.Surface, 0f));
-        drawList.PopClipRect();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
     // Navigation
     // ─────────────────────────────────────────────────────────────────────────
-    private void DrawNavigation(float width)
+    private static float IconStripWidth => MathF.Max(44f * M3.Scale, (UiBuilder.IconFont.FontSize * 1.25f) + (8f * M3.Scale));
+
+    /// <summary>Wide enough for the longest page label (and its badge) and for the brand beside its logo.</summary>
+    private static float DrawerWidth(List<M3NavItem> items)
+    {
+        var scale = M3.Scale;
+        var label = 0f;
+        foreach (var item in items)
+        {
+            var badge = item.Badge == null ? 0f : ImGui.CalcTextSize(item.Badge).X + (20f * scale);
+            label = MathF.Max(label, ImGui.CalcTextSize(item.Label).X + badge);
+        }
+
+        var labelWidth = label + (44f * scale) + M3Style.Spacing(16f, 12f) + M3Style.Spacing(14f, 10f);
+        var brandWidth = MeasureText(M3.TitleMedium, BrandName).X + ((BrandLogoSize + 26f) * scale);
+        return MathF.Max(DrawerMinWidth * scale, MathF.Max(labelWidth, brandWidth));
+    }
+
+    private static Vector2 MeasureText(ImFontPtr font, string text)
+    {
+        using var pushed = ImRaii.PushFont(font);
+        return ImGui.CalcTextSize(text);
+    }
+
+    private void DrawNavigation(List<M3NavItem> items, float width, bool expanded, bool iconsOnly)
     {
         using var child = ImRaii.Child("##pcr_nav", new Vector2(width, -1f), false, ImGuiWindowFlags.NoScrollbar);
         if (!child)
@@ -251,12 +219,10 @@ public partial class MainWindow : Window, IDisposable
             return;
         }
 
-        var expanded = ImGui.GetContentRegionAvail().X >= M3Navigation.DrawerBreakpoint * M3.Scale;
-
         DrawBrand(expanded);
-        ImGui.Dummy(new Vector2(0f, M3.Space2));
+        ImGui.Dummy(new Vector2(0f, M3.Space1));
 
-        var clicked = M3Navigation.Draw("pcr_nav", BuildNavItems(), expanded);
+        var clicked = M3Navigation.Draw("pcr_nav", items, expanded, iconsOnly);
         if (clicked != null && Enum.TryParse<Page>(clicked, out var target))
         {
             page = target;
@@ -293,7 +259,7 @@ public partial class MainWindow : Window, IDisposable
         items.Add(new(nameof(Page.PlayerTrack), "PlayerTrack", FontAwesomeIcon.AddressBook, page == Page.PlayerTrack,
             Loc.T("Resolve hidden names from PlayerTrack"), SeparatorAfter: true));
         items.Add(new(nameof(Page.Appearance), Loc.T("Appearance"), FontAwesomeIcon.Palette, page == Page.Appearance,
-            Loc.T("Language, text size and accent color")));
+            Loc.T("Language, accent color, sizes, spacing, animations and layout")));
         items.Add(new(nameof(Page.About), Loc.T("About"), FontAwesomeIcon.InfoCircle, page == Page.About,
             Loc.T("Commands, caches and links")));
 
@@ -306,8 +272,20 @@ public partial class MainWindow : Window, IDisposable
         var s = M3.Scheme;
         var scale = M3.Scale;
         var width = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
-        var badge = 40f * scale;
-        var height = badge + (8f * scale);
+        var logoSize = MathF.Min(BrandLogoSize * scale, width);
+        var height = logoSize + (8f * scale);
+
+        // Upstream shows the version here; this build also says it's the Custom one.
+        var gap = 1f * scale;
+        var tagline = $"v{version} · CUSTOM";
+        var nameHeight = 0f;
+        var textHeight = 0f;
+        if (expanded)
+        {
+            nameHeight = MeasureText(M3.TitleMedium, BrandName).Y;
+            textHeight = nameHeight + gap + MeasureText(M3.LabelSmall, tagline).Y;
+            height = MathF.Max(height, textHeight + (4f * scale));
+        }
 
         var pressed = ImGui.InvisibleButton("##pcr_brand", new Vector2(width, height));
         var hovered = ImGui.IsItemHovered();
@@ -321,53 +299,22 @@ public partial class MainWindow : Window, IDisposable
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
         }
 
-        var center = expanded
-            ? new Vector2(min.X + (8f * scale) + (badge * 0.5f), min.Y + (height * 0.5f))
-            : new Vector2(min.X + (width * 0.5f), min.Y + (height * 0.5f));
-        var half = new Vector2(badge * 0.5f);
-        if (Logo is { } logo)
-        {
-            drawList.AddImage(logo.Handle, center - half, center + half, Vector2.Zero, Vector2.One, M3.U32(Vector4.One));
-        }
-        else
-        {
-            drawList.AddCircleFilled(center, badge * 0.5f, M3.U32(s.PrimaryContainer), 32);
-            M3Draw.IconCentered(drawList, FontAwesomeIcon.Passport, center - half, center + half, s.OnPrimaryContainer);
-        }
+        var logoX = expanded ? min.X + (8f * scale) : min.X + ((width - logoSize) * 0.5f);
+        M3Brand.DrawLogo(drawList, new Vector2(logoX, min.Y + ((height - logoSize) * 0.5f)), logoSize);
 
         if (expanded)
         {
-            var textX = center.X + (badge * 0.5f) + (10f * scale);
+            var textX = logoX + logoSize + (10f * scale);
             var textWidth = MathF.Max(16f * scale, max.X - textX - (4f * scale));
-            var gap = 1f * scale;
-
-            // Never cut off with an ellipsis: when the full name doesn't fit (larger text sizes, narrow
-            // drawer), fall back to the abbreviation the window bar's pill uses.
-            string name;
-            Vector2 nameSize;
+            var textTop = min.Y + ((height - textHeight) * 0.5f);
             using (ImRaii.PushFont(M3.TitleMedium))
             {
-                name = FirstThatFits(textWidth, "Passport Checker", "PCR");
-                nameSize = ImGui.CalcTextSize(name);
-            }
-
-            string tagline;
-            Vector2 taglineSize;
-            using (ImRaii.PushFont(M3.LabelSmall))
-            {
-                tagline = FirstThatFits(textWidth, "REBORN · CUSTOM", "CUSTOM");
-                taglineSize = ImGui.CalcTextSize(tagline);
-            }
-
-            var textTop = min.Y + ((height - nameSize.Y - gap - taglineSize.Y) * 0.5f);
-            using (ImRaii.PushFont(M3.TitleMedium))
-            {
-                drawList.AddText(new Vector2(textX, textTop), M3.U32(s.OnSurface, 0.98f), name);
+                drawList.AddText(new Vector2(textX, textTop), M3.U32(s.OnSurface, 0.98f), M3Navigation.Truncate(BrandName, textWidth));
             }
 
             using (ImRaii.PushFont(M3.LabelSmall))
             {
-                drawList.AddText(new Vector2(textX, textTop + nameSize.Y + gap), M3.U32(s.Primary), tagline);
+                drawList.AddText(new Vector2(textX, textTop + nameHeight + gap), M3.U32(s.Primary), M3Navigation.Truncate(tagline, textWidth));
             }
         }
 
@@ -380,20 +327,6 @@ public partial class MainWindow : Window, IDisposable
         {
             page = Page.About;
         }
-    }
-
-    /// <summary>The first of <paramref name="candidates"/> that fits <paramref name="width"/> in the current font, else the last.</summary>
-    private static string FirstThatFits(float width, params string[] candidates)
-    {
-        foreach (var candidate in candidates)
-        {
-            if (ImGui.CalcTextSize(candidate).X <= width)
-            {
-                return candidate;
-            }
-        }
-
-        return candidates[^1];
     }
 
     /// <summary>The installed version, pinned to the bottom of the navigation column.</summary>
@@ -466,70 +399,12 @@ public partial class MainWindow : Window, IDisposable
         _ => (Loc.T("About"), Loc.T("Commands, caches and links")),
     };
 
-    /// <summary>The page title and subtitle above the scrolling content, with a divider beneath.</summary>
+    /// <summary>The page title and subtitle above the scrolling content; the window's controls sit at its right.</summary>
     private void DrawTopAppBar()
     {
-        var s = M3.Scheme;
-        var scale = M3.Scale;
         var (title, subtitle) = PageHeading(page);
-        var fullWidth = MathF.Max(64f * scale, ImGui.GetContentRegionAvail().X);
-
-        // Minimize and close always show; the other actions leave room for a few characters of the title.
-        var shown = WindowActions.Length;
-        while (shown > 0 && M3Widgets.WindowActionsSize(shown, Brand, 0f).X + (96f * scale) > fullWidth)
-        {
-            shown--;
-        }
-
-        var barSize = M3Widgets.WindowActionsSize(shown, Brand, 0f);
-        var width = MathF.Max(32f * scale, fullWidth - barSize.X - (12f * scale));
-
-        // Measured rather than placed at fixed offsets: the font's line height does not track
-        // the UI scale, so hard-coded offsets overlap.
-        var padTop = 6f * scale;
-        var padBottom = 8f * scale;
-        var lineGap = 2f * scale;
-
-        string clippedTitle;
-        Vector2 titleSize;
-        using (ImRaii.PushFont(M3.HeadlineSmall))
-        {
-            clippedTitle = M3Navigation.Truncate(title, width);
-            titleSize = ImGui.CalcTextSize(clippedTitle);
-        }
-
-        string clippedSubtitle;
-        Vector2 subtitleSize;
-        using (ImRaii.PushFont(M3Fork.BodySmall))
-        {
-            clippedSubtitle = M3Navigation.Truncate(subtitle, width);
-            subtitleSize = ImGui.CalcTextSize(clippedSubtitle);
-        }
-
-        var contentHeight = titleSize.Y + lineGap + subtitleSize.Y;
-        var height = MathF.Max(52f * scale, padTop + contentHeight + padBottom);
-        ImGui.Dummy(new Vector2(fullWidth, height));
-
-        shownActions = shown;
-        fold.BarTop = (height - barSize.Y) * 0.5f;
-
-        var min = ImGui.GetItemRectMin();
-        var max = ImGui.GetItemRectMax();
-        var drawList = ImGui.GetWindowDrawList();
-        var textTop = min.Y + ((height - contentHeight) * 0.5f);
-
-        using (ImRaii.PushFont(M3.HeadlineSmall))
-        {
-            drawList.AddText(new Vector2(min.X, textTop), M3.U32(s.OnSurface, 0.98f), clippedTitle);
-        }
-
-        using (ImRaii.PushFont(M3Fork.BodySmall))
-        {
-            drawList.AddText(new Vector2(min.X, textTop + titleSize.Y + lineGap), M3.U32(s.OnSurfaceVariant, 0.88f), clippedSubtitle);
-        }
-
-        drawList.AddLine(new Vector2(min.X, max.Y), max, M3.U32(s.OutlineVariant, 0.5f), 1f * scale);
-        ImGui.Dummy(new Vector2(fullWidth, M3.Space2));
+        using var bar = M3TopAppBar.Begin(title, subtitle, WindowActions.Length, Brand);
+        SetActionBar(bar.ShownActions, bar.BarTop);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -801,7 +676,7 @@ public partial class MainWindow : Window, IDisposable
 
                 var position = (int)cfg.PartyListOverlayPosition;
                 if (ComboRow(Loc.T("Position"), Loc.T("Where the overlay sits relative to the party list. Unbound lets you drag it anywhere."),
-                        "##party_list_position", ref position, positionNames, 150f * M3.Scale))
+                        "##party_list_position", ref position, positionNames))
                 {
                     cfg.PartyListOverlayPosition = (PartyListOverlayPosition)position;
                     cfg.Save();
@@ -864,7 +739,7 @@ public partial class MainWindow : Window, IDisposable
         }
 
         var color = cfg.KnownPlayerHighlightColor;
-        if (ColorRow(Loc.T("Highlight color"), "##known_player_color", ref color))
+        if (ColorRow(Loc.T("Highlight color"), "##known_player_color", ref color, Configuration.DefaultKnownPlayerHighlightColor))
         {
             cfg.KnownPlayerHighlightColor = color with { W = 1f };
             savePending = true;
@@ -1217,7 +1092,6 @@ public partial class MainWindow : Window, IDisposable
     private void DrawAppearancePage()
     {
         var cfg = Configuration;
-        var scale = M3.Scale;
 
         using (M3Card.Begin("appearance_language", Loc.T("Language"), FontAwesomeIcon.Language))
         {
@@ -1229,7 +1103,7 @@ public partial class MainWindow : Window, IDisposable
             }
 
             var current = (int)cfg.Language;
-            if (ComboRow(Loc.T("Language"), null, "##pcr_language", ref current, display, 150f * scale))
+            if (ComboRow(Loc.T("Language"), null, "##pcr_language", ref current, display))
             {
                 cfg.Language = (PluginLanguage)current;
                 Loc.Language = cfg.Language;
@@ -1237,72 +1111,98 @@ public partial class MainWindow : Window, IDisposable
             }
         }
 
-        using (M3Card.Begin("appearance_text", Loc.T("Size"), FontAwesomeIcon.Font))
+        // One card, as upstream lays it out (fab7161); only the text size keeps its fixed steps.
+        using var card = M3Card.Begin("appearance_theme", Loc.T("Theme"), FontAwesomeIcon.Palette,
+            subtitle: Loc.T("Applies to every Passport Checker Reborn window."));
+
+        var presets = new M3ColorChoice[AccentPresets.Length];
+        for (var i = 0; i < AccentPresets.Length; i++)
         {
-            // Fixed steps rather than a slider: every size is a separate font build with the full Hangul set.
-            var selected = Array.FindIndex(TextScaleSteps, step => MathF.Abs(step - cfg.UiTextScale) < 0.01f);
-            var segments = new M3Segment[TextScaleSteps.Length];
-            for (var i = 0; i < TextScaleSteps.Length; i++)
-            {
-                segments[i] = new($"{TextScaleSteps[i] * 100f:F0}%");
-            }
-
-            var picked = SegmentedRow(Loc.T("Text size"),
-                Loc.T("Size of the text in the plugin's windows, relative to Dalamud's default font."),
-                "text_scale", segments, selected);
-            if (picked >= 0)
-            {
-                cfg.UiTextScale = TextScaleSteps[picked];
-                cfg.Save();
-            }
-
-            // The UI library applies these between frames, not while a slider is held.
-            var elementPercent = (int)MathF.Round(cfg.UiElementScale * 100f);
-            if (SliderRow(Loc.T("Element size"), Loc.T("Size of buttons, switches and other controls."),
-                    ref elementPercent, 75, 150, "%"))
-            {
-                cfg.UiElementScale = elementPercent / 100f;
-                savePending = true;
-            }
-
-            var paddingPercent = (int)MathF.Round(cfg.UiPaddingScale * 100f);
-            if (SliderRow(Loc.T("Spacing"), Loc.T("Padding and gaps between controls, on top of the element size."),
-                    ref paddingPercent, 50, 200, "%"))
-            {
-                cfg.UiPaddingScale = paddingPercent / 100f;
-                savePending = true;
-            }
+            presets[i] = new(Loc.T(AccentPresets[i].Name), AccentPresets[i].Color);
         }
 
-        using (M3Card.Begin("appearance_motion", Loc.T("Motion"), FontAwesomeIcon.Film))
+        var accent = cfg.UiAccentColor;
+        if (M3Widgets.RowColorChoices(Loc.T("Accent color") + "###accent_color", ref accent, presets,
+                Loc.T("The whole color scheme is built from this one color. Pick a preset, or the last swatch for your own color.")))
         {
-            var motionPercent = (int)MathF.Round(cfg.UiMotionScale * 100f);
-            if (SliderRow(Loc.T("Animation length"),
-                    Loc.T("Scales how long animations take in the plugin's windows, such as folding the window and opening cards. Set it to 0% to turn them off."),
-                    ref motionPercent, 0, 200, "%"))
-            {
-                cfg.UiMotionScale = motionPercent / 100f;
-                savePending = true;
-            }
+            cfg.UiAccentColor = accent with { W = 1f };
+            savePending = true;
         }
 
-        using (M3Card.Begin("appearance_theme", Loc.T("Theme"), FontAwesomeIcon.Palette,
-                   subtitle: Loc.T("Every color in the plugin's windows is generated from one accent color.")))
+        // Fixed steps rather than upstream's slider: every size is a separate font build with the full Hangul set.
+        var selected = Array.FindIndex(TextScaleSteps, step => MathF.Abs(step - cfg.UiTextScale) < 0.01f);
+        var segments = new M3Segment[TextScaleSteps.Length];
+        for (var i = 0; i < TextScaleSteps.Length; i++)
         {
-            // Presets plus a last swatch for any colour; the first preset is the default, so it doubles as reset.
-            var presets = new M3ColorChoice[AccentPresets.Length];
-            for (var i = 0; i < AccentPresets.Length; i++)
-            {
-                presets[i] = new(Loc.T(AccentPresets[i].Name), AccentPresets[i].Color);
-            }
+            segments[i] = new($"{TextScaleSteps[i]:0.0#}x");
+        }
 
-            var accent = cfg.UiAccentColor;
-            if (M3Widgets.RowColorChoices(Loc.T("Accent color") + "###accent_color", ref accent, presets,
-                    Loc.T("Pick a preset, or the last swatch for your own color. Very dark or grey colors fall back to the default.")))
-            {
-                cfg.UiAccentColor = accent with { W = 1f };
-                savePending = true;
-            }
+        var picked = SegmentedRow(Loc.T("Text size"), Loc.T("Scales the text, on top of Dalamud's own font size."),
+            "text_scale", segments, selected);
+        if (picked >= 0)
+        {
+            cfg.UiTextScale = TextScaleSteps[picked];
+            cfg.Save();
+        }
+
+        // The UI library applies these between frames, not while a control is held.
+        var elementScale = cfg.UiElementScale;
+        if (M3Widgets.RowDragFloat(Loc.T("Control size") + "###element_scale", ref elementScale, 0.75f, 2f, "%.2fx",
+                Loc.T("Scales buttons, switches, fields and the other controls."), step: ScaleStep))
+        {
+            cfg.UiElementScale = MathF.Round(elementScale, 2);
+            savePending = true;
+        }
+
+        var paddingScale = cfg.UiPaddingScale;
+        if (M3Widgets.RowDragFloat(Loc.T("Spacing") + "###padding_scale", ref paddingScale, 0.5f, 2f, "%.2fx",
+                Loc.T("Scales the space around and between things, without resizing them."), step: ScaleStep))
+        {
+            cfg.UiPaddingScale = MathF.Round(paddingScale, 2);
+            savePending = true;
+        }
+
+        var motionPercent = cfg.UiMotionScale * 100f;
+        if (M3Widgets.RowDragFloat(Loc.T("Animation length") + "###motion_scale", ref motionPercent, 0f, 200f, "%.0f%%",
+                Loc.T("How long animations take, such as folding a window or opening a card. 0% turns them off."), step: MotionStepPercent))
+        {
+            cfg.UiMotionScale = MathF.Round(motionPercent) / 100f;
+            savePending = true;
+        }
+
+        var compactLayout = cfg.UiCompactLayout;
+        if (M3Widgets.RowSwitch(Loc.T("Compact layout") + "###compact_layout", ref compactLayout,
+                Loc.T("Tighter padding and shorter rows, so more fits on screen.")))
+        {
+            cfg.UiCompactLayout = compactLayout;
+            cfg.Save();
+        }
+
+        var inlineDescriptions = cfg.UiInlineDescriptions;
+        if (M3Widgets.RowSwitch(Loc.T("Inline descriptions") + "###inline_descriptions", ref inlineDescriptions,
+                Loc.T("Show each setting's description under its name. Turn it off to show descriptions on hover instead.")))
+        {
+            cfg.UiInlineDescriptions = inlineDescriptions;
+            cfg.Save();
+        }
+
+        var iconSidebar = cfg.UiIconSidebar;
+        if (M3Widgets.RowSwitch(Loc.T("Icons-only sidebar") + "###icon_sidebar", ref iconSidebar,
+                Loc.T("Turn the sidebar into a narrow strip of icons. Hover an icon to see its name.")))
+        {
+            cfg.UiIconSidebar = iconSidebar;
+            cfg.Save();
+        }
+
+        var isDefault = MathF.Abs(cfg.UiTextScale - DefaultTextScale) < 0.01f
+            && cfg is { UiElementScale: 1f, UiPaddingScale: 1f, UiMotionScale: 1f };
+        if (M3Widgets.Button("##appearance_reset_sizes", Loc.T("Reset sizes"), M3ButtonStyle.Text, FontAwesomeIcon.Undo, enabled: !isDefault))
+        {
+            cfg.UiTextScale = DefaultTextScale;
+            cfg.UiElementScale = 1f;
+            cfg.UiPaddingScale = 1f;
+            cfg.UiMotionScale = 1f;
+            cfg.Save();
         }
     }
 
@@ -1340,25 +1240,31 @@ public partial class MainWindow : Window, IDisposable
 
             ImGui.Dummy(new Vector2(0f, M3.Space2));
 
+            // Wraps onto further lines when the card is too narrow for all three, as upstream lays them out.
+            var flow = new M3Flow(M3.Space2, ImGui.GetContentRegionAvail().X - M3Card.RightInset);
+
             // Ko-fi goes to the upstream team (FFXIV-CombatReborn), not to this fork; the tooltip says so.
-            if (M3Widgets.Button("##about_kofi", Loc.T("Support the original developers on Ko-fi"), M3ButtonStyle.Tonal, FontAwesomeIcon.MugHot,
+            var kofiLabel = Loc.T("Support the original developers on Ko-fi");
+            flow.Next(M3Widgets.ButtonWidth(FontAwesomeIcon.MugHot, kofiLabel));
+            if (M3Widgets.Button("##about_kofi", kofiLabel, M3ButtonStyle.Tonal, FontAwesomeIcon.MugHot,
                     tooltip: Loc.T("Goes to the original Passport Checker Reborn team (The Combat Reborn Team), not to the maintainer of this Custom version.")))
             {
                 OpenUrl(KofiUrl);
             }
 
-            ImGui.SameLine(0f, M3.Space2);
-
-            if (M3Widgets.Button("##about_repo", Loc.T("Source code"), M3ButtonStyle.Outlined, FontAwesomeIcon.CodeBranch))
-            {
-                OpenUrl(RepoUrl);
-            }
-
-            ImGui.SameLine(0f, M3.Space2);
-
-            if (M3Widgets.Button("##about_discord", Loc.T("Contact (Discord)"), M3ButtonStyle.Outlined, FontAwesomeIcon.Comments))
+            // This Custom build's own contact, not upstream's Discord.
+            var discordLabel = Loc.T("Contact (Discord)");
+            flow.Next(M3Widgets.ButtonWidth(FontAwesomeIcon.Comments, discordLabel));
+            if (M3Widgets.Button("##about_discord", discordLabel, M3ButtonStyle.Outlined, FontAwesomeIcon.Comments))
             {
                 OpenUrl(DiscordUrl);
+            }
+
+            var repoLabel = Loc.T("Source code");
+            flow.Next(M3Widgets.ButtonWidth(FontAwesomeIcon.CodeBranch, repoLabel));
+            if (M3Widgets.Button("##about_repo", repoLabel, M3ButtonStyle.Outlined, FontAwesomeIcon.CodeBranch))
+            {
+                OpenUrl(RepoUrl);
             }
         }
 
@@ -1443,77 +1349,41 @@ public partial class MainWindow : Window, IDisposable
     // Row helpers
     // ─────────────────────────────────────────────────────────────────────────
 
-    /// <summary>A setting with a trailing switch. Returns true when the user flipped it.</summary>
     private static bool SwitchRow(string label, string? supporting, ref bool value, bool enabled = true)
     {
-        var row = M3SettingRow.Begin(label, supporting, M3Widgets.SwitchSize(), disabled: !enabled);
-        ImGui.SetCursorScreenPos(row.ControlPosition);
-        var changed = M3Widgets.Switch($"##{label}_switch", ref value, enabled);
-        M3SettingRow.End(row);
-        return changed;
+        return M3Widgets.RowSwitch($"{label}###{label}_switch", ref value, supporting, enabled);
     }
 
+    /// <summary>A whole-number setting, dragged or typed, with its unit after the value.</summary>
     private static bool SliderRow(string label, string? supporting, ref int value, int min, int max, string suffix)
     {
-        // Every slider shares one readout gutter sized for the widest unit, so the tracks line up with each
-        // other instead of each shifting by the width of its own maximum value.
-        var gutter = M3Widgets.SliderValueGutter($"{max}{suffix}");
-        foreach (var unit in SliderUnits)
-        {
-            gutter = MathF.Max(gutter, M3Widgets.SliderValueGutter($"888{Loc.T(unit)}"));
-        }
-
-        var trackWidth = 150f * M3.Scale;
-        var controlSize = new Vector2(trackWidth + gutter, M3Widgets.ButtonHeight);
-
-        var row = M3SettingRow.Begin(label, supporting, controlSize);
-        ImGui.SetCursorScreenPos(row.ControlPosition);
-        var changed = M3Widgets.SliderInt($"##{label}_slider", ref value, min, max, $"{value}{suffix}", trackWidth);
-
-        // Ctrl+click lets a value be typed in, which the slider doesn't clamp.
-        value = Math.Clamp(value, min, max);
-        M3SettingRow.End(row);
+        float dragged = value;
+        var changed = M3Widgets.RowDragFloat($"{label}###{label}_slider", ref dragged, min, max,
+            "%.0f" + suffix.Replace("%", "%%"), supporting, step: 1f);
+        value = Math.Clamp((int)MathF.Round(dragged), min, max);
         return changed;
     }
 
-    private static bool ComboRow(string label, string? supporting, string id, ref int index, IReadOnlyList<string> items, float width)
+    private static bool ComboRow(string label, string? supporting, string id, ref int index, IReadOnlyList<string> items)
     {
-        var row = M3SettingRow.Begin(label, supporting, new Vector2(width, M3Widgets.ComboHeight));
-        ImGui.SetCursorScreenPos(row.ControlPosition);
-        var changed = M3Widgets.Combo(id, ref index, items, width);
-        M3SettingRow.End(row);
-        return changed;
+        return M3Widgets.RowCombo($"{label}###{id.TrimStart('#')}", ref index, items, supporting);
     }
 
     /// <summary>Returns the index the user picked this frame, or -1 when the selection did not change.</summary>
     private static int SegmentedRow(string label, string? supporting, string id, M3Segment[] segments, int selectedIndex)
     {
-        var width = M3Widgets.SegmentedWidth(segments);
-        var row = M3SettingRow.Begin(label, supporting, new Vector2(width, M3Widgets.SegmentedHeight));
-        ImGui.SetCursorScreenPos(row.ControlPosition);
-        var picked = M3Widgets.SegmentedButtons(id, segments, selectedIndex, width);
-        M3SettingRow.End(row);
-        return picked;
+        var index = selectedIndex;
+        return M3Widgets.RowSegmented($"{label}###{id}", ref index, segments, supporting) ? index : -1;
     }
 
-    private static bool ColorRow(string label, string id, ref Vector4 color)
+    private static bool ColorRow(string label, string id, ref Vector4 color, Vector4? defaultColor = null)
     {
-        var diameter = 28f * M3.Scale;
-        var row = M3SettingRow.Begin(label, null, new Vector2(diameter, diameter));
-        ImGui.SetCursorScreenPos(row.ControlPosition);
-        var changed = M3Widgets.ColorSwatch(id, ref color);
-        M3SettingRow.End(row);
-        return changed;
+        return M3Widgets.RowColor($"{label}###{id.TrimStart('#')}", ref color, defaultColor, alpha: false);
     }
 
     private static bool ButtonRow(string label, string? supporting, string id, string buttonLabel, FontAwesomeIcon icon)
     {
-        var width = M3Widgets.ButtonWidth(icon, buttonLabel);
-        var row = M3SettingRow.Begin(label, supporting, new Vector2(width, M3Widgets.ButtonHeight));
-        ImGui.SetCursorScreenPos(row.ControlPosition);
-        var pressed = M3Widgets.Button(id, buttonLabel, M3ButtonStyle.Tonal, icon, width);
-        M3SettingRow.End(row);
-        return pressed;
+        return M3Widgets.RowButton($"{label}###{id.TrimStart('#')}", buttonLabel, supporting, icon: icon);
     }
 
     /// <summary>A count with a trailing Clear button. Returns true when the (enabled) button was clicked.</summary>
@@ -1548,12 +1418,7 @@ public partial class MainWindow : Window, IDisposable
 
     private static void TextFieldRow(string label, string id, string hint, ref string value, int maxLength, bool password = false)
     {
-        var scale = M3.Scale;
-        var width = Math.Clamp(ImGui.GetContentRegionAvail().X * 0.55f, 180f * scale, 340f * scale);
-        var row = M3SettingRow.Begin(label, null, new Vector2(width, M3TextField.Height));
-        ImGui.SetCursorScreenPos(row.ControlPosition);
-        M3TextField.Draw(id, hint, ref value, width, maxLength, password);
-        M3SettingRow.End(row);
+        _ = M3Widgets.RowText($"{label}###{id.TrimStart('#')}", ref value, hint, maxLength: maxLength, password: password);
     }
 
     private static void TextRow(string label, string? supporting)
@@ -1602,32 +1467,15 @@ public partial class MainWindow : Window, IDisposable
     }
 
     /// <summary>One numbered instruction with a trailing action button. Returns true when it was clicked.</summary>
-    private static bool StepRow(int number, string text, string id, string action, FontAwesomeIcon icon, float? width = null)
+    private static bool StepRow(int number, string text, string id, string action, FontAwesomeIcon icon)
     {
-        var buttonWidth = width ?? M3Widgets.ButtonWidth(icon, action);
-        var row = M3SettingRow.Begin($"{number}.  {text}", null, new Vector2(buttonWidth, M3Widgets.ButtonHeight));
-        ImGui.SetCursorScreenPos(row.ControlPosition);
-        var pressed = M3Widgets.Button(id, action, M3ButtonStyle.Tonal, icon, buttonWidth);
-        M3SettingRow.End(row);
-        return pressed;
+        return M3Widgets.RowButton($"{number}.  {text}###{id.TrimStart('#')}", action, icon: icon);
     }
 
     /// <summary>A guide step whose button copies an example value, confirming briefly once it has.</summary>
-    private void CopyStepRow(int number, string text, string id, string value)
+    private static void CopyStepRow(int number, string text, string id, string value)
     {
-        var copied = copiedId == id && ImGui.GetTime() - copiedAt < CopiedFeedbackSeconds;
-        var copyLabel = Loc.T("Copy");
-        var copiedLabel = Loc.T("Copied");
-        var width = MathF.Max(
-            M3Widgets.ButtonWidth(FontAwesomeIcon.Copy, copyLabel),
-            M3Widgets.ButtonWidth(FontAwesomeIcon.Check, copiedLabel));
-
-        if (StepRow(number, text, id, copied ? copiedLabel : copyLabel, copied ? FontAwesomeIcon.Check : FontAwesomeIcon.Copy, width))
-        {
-            ImGui.SetClipboardText(value);
-            copiedId = id;
-            copiedAt = ImGui.GetTime();
-        }
+        _ = M3Widgets.RowCopy($"{number}.  {text}###{id.TrimStart('#')}", value);
     }
 
     /// <summary>Starts a line of buttons beneath setting rows, lined up with the rows' text.</summary>

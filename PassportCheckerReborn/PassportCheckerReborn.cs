@@ -33,7 +33,9 @@ public sealed class PassportCheckerReborn : IAsyncDalamudPlugin
     [PluginService] internal static IPartyFinderGui PartyFinderGui { get; private set; } = null!;
     [PluginService] internal static IGameInteropProvider GameInteropProvider { get; private set; } = null!;
 
-    internal const string Version = "7.5.7.5";
+    internal const string Version = "7.5.8.0";
+
+    private const string LogoResource = "PassportCheckerReborn.Resources.PCR_Icon.png";
 
     /// <summary>
     /// Whether the game is the Korean client. Dalamud's <see cref="ClientLanguage"/> enum has no
@@ -70,12 +72,21 @@ public sealed class PassportCheckerReborn : IAsyncDalamudPlugin
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
         Config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Config.Migrate();
         Loc.Language = Configuration.Language;  // early; re-applied after client detection below
 
         // The UI library reads the accent color and the text/element/padding sizes from the configuration,
-        // and its own built-in strings go through our translation.
+        // and its own built-in strings go through our translation. Upstream's baseline: controls at 75%.
+        M3.ElementBaseline = 0.75f;
         M3.Initialize(PluginInterface, Config);
         M3Fork.Localize = Loc.T;
+
+        // The mark the settings window's bar, its folded pill and the navigation column draw.
+        M3Brand.Name = "Passport Checker Reborn";
+        M3Brand.Version = Version;
+        M3Brand.FallbackIcon = FontAwesomeIcon.Passport;
+        M3Brand.LogoCornerFraction = 0.047f;
+        M3Brand.SetLogoResource(typeof(PassportCheckerReborn).Assembly, LogoResource);
 
 
         TomestoneService = new TomestoneService(this);
@@ -290,6 +301,8 @@ public sealed class PassportCheckerReborn : IAsyncDalamudPlugin
     /// <summary>Runs every frame before the windows: lets the UI library pick up size changes.</summary>
     private void BeginUiFrame()
     {
+        // Every M3Window (the settings window and the overlays) draws at this density.
+        M3Window.DefaultDensity = Configuration.UiCompactLayout ? M3Density.Tight : M3Density.Compact;
         M3.BeginFrame();
 
         // Hangul fonts take seconds to build; start them on the first frame so they're ready before a window opens.

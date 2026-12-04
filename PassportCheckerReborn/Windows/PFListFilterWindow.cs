@@ -6,7 +6,7 @@ using System.Numerics;
 namespace PassportCheckerReborn.Windows;
 
 /// <summary>The one-click job filter: a chip just above the Party Finder list. Ported from upstream (34aad39).</summary>
-public class PFListFilterWindow(PassportCheckerReborn plugin) : Window("PF Job Filter##PFCheckerJobFilter",
+public class PFListFilterWindow(PassportCheckerReborn plugin) : M3Window("PF Job Filter##PFCheckerJobFilter",
            ImGuiWindowFlags.NoTitleBar |
                ImGuiWindowFlags.NoResize |
                ImGuiWindowFlags.NoMove |
@@ -25,8 +25,6 @@ public class PFListFilterWindow(PassportCheckerReborn plugin) : Window("PF Job F
 
     // From the previous frame, to keep the window on screen.
     private Vector2 lastWindowSize;
-
-    private M3Style.Scope? theme;
 
     public override unsafe bool DrawConditions()
     {
@@ -47,10 +45,9 @@ public class PFListFilterWindow(PassportCheckerReborn plugin) : Window("PF Job F
         return true;
     }
 
-    public override void PreDraw()
+    // M3Window pushes the theme (at M3Window.DefaultDensity) around this.
+    protected override void PreDrawThemed()
     {
-        theme = M3Style.Push(M3Density.Compact);
-
         // Above the Party Finder's top-left corner, or below its bottom-left one when there is no room above.
         var gap = AddonGap * M3.Scale;
         var above = addonPosition.Y - gap;
@@ -62,12 +59,6 @@ public class PFListFilterWindow(PassportCheckerReborn plugin) : Window("PF Job F
         {
             ImGui.SetNextWindowPos(new Vector2(addonPosition.X, addonPosition.Y + addonHeight + gap), ImGuiCond.Always);
         }
-    }
-
-    public override void PostDraw()
-    {
-        theme?.Dispose();
-        theme = null;
     }
 
     public override void Draw()

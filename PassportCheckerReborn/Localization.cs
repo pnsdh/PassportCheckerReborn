@@ -36,7 +36,7 @@ public static class Loc
         ["Tomestone.gg integration and API key"] = "Tomestone.gg 연동 및 API 키",
         ["Prog points and clears from Tomestone.gg"] = "Tomestone.gg의 진행도와 클리어 기록",
         ["Resolve hidden names from PlayerTrack"] = "PlayerTrack으로 숨겨진 이름 확인",
-        ["Language, text size and accent color"] = "언어, 글자 크기, 강조 색상",
+        ["Language, accent color, sizes, spacing, animations and layout"] = "언어, 강조 색상, 크기, 여백, 애니메이션, 레이아웃",
         ["Language and how the plugin's windows look"] = "언어 및 플러그인 창 모양",
         ["Commands, caches and links"] = "명령어, 캐시, 링크",
         ["About Passport Checker Reborn"] = "Passport Checker Reborn 정보",
@@ -256,28 +256,35 @@ public static class Loc
 
         // ── Appearance page ──────────────────────────────────────────────────
         ["Text size"] = "글자 크기",
-        ["Size"] = "크기",
-        ["Element size"] = "요소 크기",
-        ["Size of buttons, switches and other controls."] = "버튼, 스위치 등 컨트롤의 크기입니다.",
+        ["Scales the text, on top of Dalamud's own font size."] = "글자 크기를 조절합니다. Dalamud 자체 글꼴 크기에 더해 적용됩니다.",
+        ["Control size"] = "컨트롤 크기",
+        ["Scales buttons, switches, fields and the other controls."] = "버튼, 스위치, 입력칸 등 컨트롤의 크기를 조절합니다.",
         ["Spacing"] = "여백",
-        ["Padding and gaps between controls, on top of the element size."] = "컨트롤 안팎의 여백과 간격입니다. 요소 크기에 더해 적용됩니다.",
-        ["Size of the text in the plugin's windows, relative to Dalamud's default font."] = "플러그인 창의 글자 크기입니다. Dalamud 기본 글꼴 크기가 기준입니다.",
+        ["Scales the space around and between things, without resizing them."] = "크기는 그대로 두고 요소 안팎의 여백과 간격만 조절합니다.",
         ["Theme"] = "테마",
-        ["Every color in the plugin's windows is generated from one accent color."] = "플러그인 창의 모든 색상은 하나의 강조 색상에서 만들어집니다.",
+        ["Applies to every Passport Checker Reborn window."] = "Passport Checker Reborn의 모든 창에 적용됩니다.",
         ["Accent color"] = "강조 색상",
-        ["Pick a preset, or the last swatch for your own color. Very dark or grey colors fall back to the default."]
-            = "프리셋을 고르거나, 마지막 칸에서 원하는 색을 직접 고르세요. 너무 어둡거나 회색에 가까운 색은 기본값으로 대체됩니다.",
-        ["Motion"] = "움직임",
+        ["The whole color scheme is built from this one color. Pick a preset, or the last swatch for your own color."]
+            = "모든 색상이 이 한 가지 색에서 만들어집니다. 프리셋을 고르거나, 마지막 칸에서 원하는 색을 직접 고르세요.",
         ["Animation length"] = "애니메이션 길이",
-        ["Scales how long animations take in the plugin's windows, such as folding the window and opening cards. Set it to 0% to turn them off."]
-            = "창 접기, 카드 펼치기 같은 플러그인 창 애니메이션의 길이를 조절합니다. 0%로 두면 애니메이션이 꺼집니다.",
-        ["Crimson (default)"] = "크림슨 (기본)",
-        ["Sapphire"] = "사파이어",
+        ["How long animations take, such as folding a window or opening a card. 0% turns them off."]
+            = "창 접기, 카드 펼치기 같은 애니메이션의 길이입니다. 0%로 두면 애니메이션이 꺼집니다.",
+        ["Compact layout"] = "컴팩트 레이아웃",
+        ["Tighter padding and shorter rows, so more fits on screen."] = "여백과 줄 높이를 줄여 한 화면에 더 많이 보이게 합니다.",
+        ["Inline descriptions"] = "설명 함께 표시",
+        ["Show each setting's description under its name. Turn it off to show descriptions on hover instead."]
+            = "각 설정의 설명을 이름 아래에 표시합니다. 끄면 마우스를 올렸을 때만 설명이 보입니다.",
+        ["Icons-only sidebar"] = "아이콘만 있는 사이드바",
+        ["Turn the sidebar into a narrow strip of icons. Hover an icon to see its name."]
+            = "사이드바를 좁은 아이콘 줄로 바꿉니다. 아이콘에 마우스를 올리면 이름이 보입니다.",
+        ["Reset sizes"] = "크기 초기화",
+        ["Blue (default)"] = "블루 (기본)",
+        ["Ocean"] = "오션",
         ["Teal"] = "청록",
         ["Forest"] = "포레스트",
         ["Amber"] = "앰버",
         ["Violet"] = "바이올렛",
-        ["Rose"] = "로즈",
+        ["Crimson"] = "크림슨",
 
         // ── About page ───────────────────────────────────────────────────────
         ["Passport Checker Reborn"] = "Passport Checker Reborn",

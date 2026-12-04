@@ -15,7 +15,7 @@ namespace PassportCheckerReborn.Windows;
 /// An overlay window that shows FFLogs parse data for current party members,
 /// attached to the in-game Party Members UI element (_PartyList) or as a free-floating window.
 /// </summary>
-public class PartyListWindow(PassportCheckerReborn plugin) : Window("Party Member Info##PFCheckerPartyList",
+public class PartyListWindow(PassportCheckerReborn plugin) : M3Window("Party Member Info##PFCheckerPartyList",
            ImGuiWindowFlags.NoTitleBar |
                ImGuiWindowFlags.NoResize |
                ImGuiWindowFlags.NoMove |
@@ -51,23 +51,14 @@ public class PartyListWindow(PassportCheckerReborn plugin) : Window("Party Membe
     // Width of the widest content last frame, which the header's hide button aligns to.
     private float lastContentWidth;
 
-    private M3Style.Scope? theme;
-
     public void Dispose()
     {
         GC.SuppressFinalize(this);
     }
 
-    public override void PostDraw()
+    // M3Window pushes the theme (at M3Window.DefaultDensity) around this.
+    protected override unsafe void PreDrawThemed()
     {
-        theme?.Dispose();
-        theme = null;
-    }
-
-    public override unsafe void PreDraw()
-    {
-        theme = M3Style.Push(M3Density.Compact);
-
         var position = plugin.Configuration.PartyListOverlayPosition;
 
         // For Unbound mode, make the window freely movable.
@@ -302,7 +293,7 @@ public class PartyListWindow(PassportCheckerReborn plugin) : Window("Party Membe
 
         // Aligned to the widest content of the previous frame rather than the window edge: this window
         // auto-resizes, so anchoring to its edge would stop it ever shrinking.
-        var buttonSize = MathF.Max(26f * M3.Scale, M3Draw.MeasureIcon(FontAwesomeIcon.EyeSlash).Y * 1.4f);
+        var buttonSize = M3.FitText(26f, 4f);
         ImGui.SameLine();
         var buttonX = MathF.Max(ImGui.GetCursorScreenPos().X, contentStartX + lastContentWidth - buttonSize);
         ImGui.SetCursorScreenPos(new Vector2(buttonX, headerMin.Y + ((headerMax.Y - headerMin.Y - buttonSize) * 0.5f)));
@@ -323,7 +314,7 @@ public class PartyListWindow(PassportCheckerReborn plugin) : Window("Party Membe
     private bool DrawDutySelector(out float right)
     {
         var label = Loc.T("Duty");
-        var width = 240f * M3.Scale;
+        var width = 320f * M3.Scale;
         var start = ImGui.GetCursorScreenPos();
         var labelSize = ImGui.CalcTextSize(label);
 

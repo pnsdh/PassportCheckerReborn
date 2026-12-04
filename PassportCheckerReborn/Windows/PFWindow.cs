@@ -16,7 +16,7 @@ namespace PassportCheckerReborn.Windows;
 /// <see cref="Services.PartyFinderManager"/>) and, via two shared buttons below the
 /// player list, performs batch Tomestone / FFLogs lookups for every member at once.
 /// </summary>
-public class PFWindow(PassportCheckerReborn plugin) : Window("PF Member Info##PFCheckerOverlay",
+public class PFWindow(PassportCheckerReborn plugin) : M3Window("PF Member Info##PFCheckerOverlay",
            ImGuiWindowFlags.NoTitleBar |
                ImGuiWindowFlags.NoResize |
                ImGuiWindowFlags.NoMove |
@@ -46,23 +46,14 @@ public class PFWindow(PassportCheckerReborn plugin) : Window("PF Member Info##PF
     // Cached size of this overlay window from the previous frame, used for clamping in PreDraw
     private Vector2 lastWindowSize = new(300f, 200f);
 
-    private M3Style.Scope? theme;
-
     public void Dispose()
     {
         GC.SuppressFinalize(this);
     }
 
-    public override void PostDraw()
+    // M3Window pushes the theme (at M3Window.DefaultDensity) around this.
+    protected override unsafe void PreDrawThemed()
     {
-        theme?.Dispose();
-        theme = null;
-    }
-
-    public override unsafe void PreDraw()
-    {
-        theme = M3Style.Push(M3Density.Compact);
-
         // Position this window to the left or right of the PF Details addon.
         //
         // Uses GameGui.GetAddonByName to find the LookingForGroupDetail addon,

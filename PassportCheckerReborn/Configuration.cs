@@ -42,7 +42,12 @@ public enum PlayerTrackResolutionPriority
 [Serializable]
 public class Configuration : IPluginConfiguration, IM3Settings
 {
-    public int Version { get; set; } = 1;
+    /// <summary>Upstream's accent since its RebornMaterial-standard update (fab7161).</summary>
+    public static readonly Vector4 DefaultAccentColor = M3ColorMath.FromRgb(0x024A8A);
+
+    private const int CurrentVersion = 2;
+
+    public int Version { get; set; } = CurrentVersion;
 
     // ── General ─ Party Finder Detail Optimizations ─────────────────────────
     public bool ShowPartyJobIcons { get; set; } = true;
@@ -77,7 +82,8 @@ public class Configuration : IPluginConfiguration, IM3Settings
     public bool HighlightFreeCompanyMembers { get; set; } = true;
     public bool HighlightLinkshellMembers { get; set; } = true;
     public bool HighlightCrossWorldLinkshellMembers { get; set; } = true;
-    public Vector4 KnownPlayerHighlightColor { get; set; } = new(0.35f, 0.78f, 0.55f, 1f);
+    public static readonly Vector4 DefaultKnownPlayerHighlightColor = new(0.35f, 0.78f, 0.55f, 1f);
+    public Vector4 KnownPlayerHighlightColor { get; set; } = DefaultKnownPlayerHighlightColor;
 
     // ── PlayerTrack Integration ───────────────────────────────────────────────
     /// <summary>
@@ -135,7 +141,7 @@ public class Configuration : IPluginConfiguration, IM3Settings
 
     // ── Appearance ───────────────────────────────────────────────────────────
     /// <summary>Seed colour the Material theme generates every window's palette from.</summary>
-    public Vector4 UiAccentColor { get; set; } = M3.DefaultSeed;
+    public Vector4 UiAccentColor { get; set; } = DefaultAccentColor;
 
     /// <summary>Text size of the plugin's windows, as a multiple of the Dalamud default font size.</summary>
     public float UiTextScale { get; set; } = 1.1f;
@@ -148,6 +154,36 @@ public class Configuration : IPluginConfiguration, IM3Settings
 
     /// <summary>How long the UI's animations take, as a multiple (0 turns them off).</summary>
     public float UiMotionScale { get; set; } = 1f;
+
+    /// <summary>Tighter padding and shorter rows in every window.</summary>
+    public bool UiCompactLayout { get; set; } = false;
+
+    /// <summary>Settings' descriptions under their names; off shows them on hover instead.</summary>
+    public bool UiInlineDescriptions { get; set; } = true;
+
+    /// <summary>The settings window's sidebar as a narrow strip of icons.</summary>
+    public bool UiIconSidebar { get; set; } = false;
+
+    bool IM3Settings.UiDescriptionTooltips => !UiInlineDescriptions;
+
+    /// <summary>Brings an older configuration up to date; saves only when something changed.</summary>
+    public void Migrate()
+    {
+        if (Version >= CurrentVersion)
+        {
+            return;
+        }
+
+        // Version 2: the default accent moved from RebornMaterial's crimson to upstream's blue. A crimson left
+        // at the old default follows it; one the user picked from the presets looks the same, and also moves.
+        if (UiAccentColor == M3.DefaultSeed)
+        {
+            UiAccentColor = DefaultAccentColor;
+        }
+
+        Version = CurrentVersion;
+        Save();
+    }
 
     public void Save()
     {
