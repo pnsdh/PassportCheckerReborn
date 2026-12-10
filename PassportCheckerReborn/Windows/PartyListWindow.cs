@@ -59,6 +59,15 @@ public class PartyListWindow(PassportCheckerReborn plugin) : M3Window("Party Mem
     // M3Window pushes the theme (at M3Window.DefaultDensity) around this.
     protected override unsafe void PreDrawThemed()
     {
+        // An overlay pinned or made click-through (e.g. from Dalamud's window menu) can't be undone from here.
+        AllowPinning = false;
+        AllowClickthrough = false;
+        if (IsPinned || IsClickthrough)
+        {
+            IsPinned = false;
+            IsClickthrough = false;
+        }
+
         var position = plugin.Configuration.PartyListOverlayPosition;
 
         // For Unbound mode, make the window freely movable.

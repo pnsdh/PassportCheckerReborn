@@ -33,7 +33,7 @@ public sealed class PassportCheckerReborn : IAsyncDalamudPlugin
     [PluginService] internal static IPartyFinderGui PartyFinderGui { get; private set; } = null!;
     [PluginService] internal static IGameInteropProvider GameInteropProvider { get; private set; } = null!;
 
-    internal const string Version = "7.5.8.0";
+    internal const string Version = "7.5.8.1";
 
     private const string LogoResource = "PassportCheckerReborn.Resources.PCR_Icon.png";
 
