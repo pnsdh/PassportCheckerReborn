@@ -4,18 +4,10 @@ using System.Collections.Generic;
 
 namespace PassportCheckerReborn.Windows;
 
-/// <summary>
-/// Keeps each fold window's opacity and background blur (set from its options menu or the Appearance page) in the
-/// configuration, keyed by the window's stable "###id", so they survive a restart. From upstream (27dbf97).
-/// </summary>
 internal sealed class WindowAppearanceStore
 {
-    private readonly Dictionary<string, (float? Opacity, float? Blur)> known = [];
+    private readonly Dictionary<string, (float? Opacity, float? Blur)> KnownD = [];
 
-    /// <summary>
-    /// Applies the stored values to windows seen for the first time, and records changes made since.
-    /// Returns true when the stored values changed and need saving.
-    /// </summary>
     public bool Sync(WindowSystem windowSystem, Dictionary<string, float> opacities, Dictionary<string, float> blurs)
     {
         var changed = false;
@@ -27,23 +19,23 @@ internal sealed class WindowAppearanceStore
             }
 
             var id = StableId(window.WindowName);
-            if (!known.TryGetValue(id, out var last))
+            if (!KnownD.TryGetValue(id, out var known))
             {
-                fold.WindowOpacity = opacities.TryGetValue(id, out var opacity) ? M3Appearance.NormalizeOpacity(opacity) : null;
-                fold.BackgroundBlur = blurs.TryGetValue(id, out var blur) ? M3Appearance.NormalizeBlur(blur) : null;
-                known[id] = (fold.WindowOpacity, fold.BackgroundBlur);
+                fold.WindowOpacity = opacities.TryGetValue(id, out var opacity) ? NormalizeOpacity(opacity) : null;
+                fold.BackgroundBlur = blurs.TryGetValue(id, out var blur) ? NormalizeBlur(blur) : null;
+                KnownD[id] = (fold.WindowOpacity, fold.BackgroundBlur);
                 continue;
             }
 
             var current = (fold.WindowOpacity, fold.BackgroundBlur);
-            if (current == last)
+            if (current == known)
             {
                 continue;
             }
 
-            known[id] = current;
-            Store(opacities, id, M3Appearance.NormalizeOpacity(current.WindowOpacity));
-            Store(blurs, id, M3Appearance.NormalizeBlur(current.BackgroundBlur));
+            KnownD[id] = current;
+            Store(opacities, id, NormalizeOpacity(current.WindowOpacity));
+            Store(blurs, id, NormalizeBlur(current.BackgroundBlur));
             changed = true;
         }
 
@@ -51,10 +43,14 @@ internal sealed class WindowAppearanceStore
     }
 
     public static Dictionary<string, float> NormalizeOpacities(Dictionary<string, float>? values)
-        => Normalize(values, M3Appearance.NormalizeOpacity);
+    {
+        return Normalize(values, NormalizeOpacity);
+    }
 
     public static Dictionary<string, float> NormalizeBlurs(Dictionary<string, float>? values)
-        => Normalize(values, M3Appearance.NormalizeBlur);
+    {
+        return Normalize(values, NormalizeBlur);
+    }
 
     private static Dictionary<string, float> Normalize(Dictionary<string, float>? values, Func<float?, float?> normalize)
     {
@@ -73,6 +69,16 @@ internal sealed class WindowAppearanceStore
         }
 
         return result;
+    }
+
+    private static float? NormalizeOpacity(float? value)
+    {
+        return M3Appearance.NormalizeOpacity(value);
+    }
+
+    private static float? NormalizeBlur(float? value)
+    {
+        return M3Appearance.NormalizeBlur(value);
     }
 
     private static void Store(Dictionary<string, float> values, string id, float? value)

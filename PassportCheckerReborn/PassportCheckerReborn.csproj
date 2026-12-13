@@ -1,63 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-	<Description>Alternative to PFFinder.</Description>
-	<Version>7.5.8.2</Version>
-	<PackageProjectUrl>https://github.com/goatcorp/SamplePlugin</PackageProjectUrl>
-	<PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
-	<IsPackable>false</IsPackable>
-	<TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
-	<SupportedOSPlatformVersion>8.0</SupportedOSPlatformVersion>
-	<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Description>Alternative to PFFinder.</Description>
+    <Version>7.5.9.0</Version>
+    <PackageProjectUrl>https://github.com/pnsdh/PassportCheckerReborn</PackageProjectUrl>
+    <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
+    <IsPackable>false</IsPackable>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|x64' ">
-	<OutputPath>$(SolutionDir)\bin\$(Configuration)</OutputPath>
-	<NoWarn>1591</NoWarn>
+    <OutputPath>$(SolutionDir)\bin\$(Configuration)</OutputPath>
+    <NoWarn>1591</NoWarn>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|x64' ">
-	<OutputPath>$(SolutionDir)\bin\$(Configuration)</OutputPath>
-	<GenerateDocumentationFile>True</GenerateDocumentationFile>
-	<NoWarn>1591</NoWarn>
+    <OutputPath>$(SolutionDir)\bin\$(Configuration)</OutputPath>
+    <GenerateDocumentationFile>True</GenerateDocumentationFile>
+    <NoWarn>1591</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-	<PackageReference Update="DalamudPackager" Version="15.0.0" />
-	<PackageReference Update="DotNet.ReproducibleBuilds" Version="2.0.5" />
+    <PackageReference Update="DalamudPackager" Version="15.0.0" />
+    <PackageReference Update="DotNet.ReproducibleBuilds" Version="2.0.5" />
   </ItemGroup>
 
   <ItemGroup>
     <Reference Include="Dalamud.Common">
-	<HintPath>$(DalamudLibPath)Dalamud.Common.dll</HintPath>
-	<!-- Do not copy this reference to output -->
-	<Private>False</Private>
+    <HintPath>$(DalamudLibPath)Dalamud.Common.dll</HintPath>
+    <Private>False</Private>
     </Reference>
   </ItemGroup>
 
   <ItemGroup>
-	<Using Include="Dalamud.Interface" />
-	<Using Include="Dalamud.Bindings.ImGui" />
-	<Using Include="RebornMaterial" />
+    <Using Include="Dalamud.Interface" />
+    <Using Include="Dalamud.Bindings.ImGui" />
+    <Using Include="RebornMaterial" />
   </ItemGroup>
 
   <ItemGroup>
-	<EmbeddedResource Include="Resources\PCR_Icon.png" />
+    <EmbeddedResource Include="Resources\PCR_Icon.png" />
   </ItemGroup>
 
-  <!-- The UI library: the pnsdh fork of RebornMaterial (Hangul fonts etc.), as a git submodule. -->
   <ItemGroup>
-	<ProjectReference Include="..\lib\RebornMaterial\RebornMaterial\RebornMaterial.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <AdditionalFiles Include="BannedSymbols.txt" />
+    <!-- In place of upstream's RebornMaterial package: the pnsdh fork (Hangul fonts, translatable strings), a git submodule. -->
+    <ProjectReference Include="..\lib\RebornMaterial\RebornMaterial\RebornMaterial.csproj" />
   </ItemGroup>
 
-  <!-- As upstream (bc7bb6e): LINQ is banned, use loops or span-based alternatives. -->
-  <ItemGroup>
-	<PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0">
-	  <PrivateAssets>all</PrivateAssets>
-	  <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-	</PackageReference>
-	<AdditionalFiles Include="BannedSymbols.txt" />
-  </ItemGroup>
-
-    <!-- Keep referenced DLLs out of the output: Dalamud provides everything else the plugin uses (RebornMaterial ships with it). -->
+    <!-- Keep referenced DLLs out of the output: Dalamud provides everything else the plugin uses. -->
     <Target Name="PruneOutputDlls" AfterTargets="ResolveReferences">
         <ItemGroup>
             <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)' != 'PassportCheckerReborn' and '%(Filename)' != 'RebornMaterial'" />

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace PassportCheckerReborn;
@@ -5,8 +6,9 @@ namespace PassportCheckerReborn;
 /// <summary>
 /// Minimal in-code localization. UI strings are written inline in English and passed through
 /// <see cref="T"/>; when the language is Korean and a translation exists it is substituted,
-/// otherwise the original English falls through. Keys that contain an ImGui id suffix
-/// (<c>label##id</c>) keep the same suffix in the translation so widget identity is preserved.
+/// otherwise the original English falls through. Text with an ImGui id suffix (<c>label##id</c>) is
+/// translated by its label and keeps the suffix, so widget identity is preserved. The RebornMaterial
+/// library passes the text it is given (row labels, card titles, buttons, tooltips) through here too.
 /// </summary>
 public static class Loc
 {
@@ -23,11 +25,29 @@ public static class Loc
         }
     }
 
-    /// <summary>Translates <paramref name="english"/> to the current language, or returns it unchanged.</summary>
+    /// <summary>
+    /// Translates <paramref name="english"/> to the current language, or returns it unchanged. In "label##id" text
+    /// only the label is translated and the id suffix is kept, since the UI library passes whole widget labels.
+    /// </summary>
     public static string T(string english)
-        => Language == PluginLanguage.Korean && Korean.TryGetValue(english, out var v) ? v : english;
+    {
+        if (Language != PluginLanguage.Korean || string.IsNullOrEmpty(english))
+        {
+            return english;
+        }
 
-    private static readonly Dictionary<string, string> Korean = new()
+        if (Korean.TryGetValue(english, out var translated))
+        {
+            return translated;
+        }
+
+        var cut = english.IndexOf("##", StringComparison.Ordinal);
+        return cut > 0 && KoreanByLabel.TryGetValue(english.AsSpan(0, cut), out translated)
+            ? string.Concat(translated, english.AsSpan(cut))
+            : english;
+    }
+
+    private static readonly Dictionary<string, string> Korean = new(StringComparer.Ordinal)
     {
         // ── Language ─────────────────────────────────────────────────────────
         ["Language"] = "언어",
@@ -95,11 +115,11 @@ public static class Loc
         ["Show job icons"] = "직업 아이콘 표시",
         ["Shows each player's job icon in the member info and party list overlays."]
             = "멤버 정보·파티 목록 오버레이에 각 플레이어의 직업 아이콘을 표시합니다.",
-        ["Keep the Party Finder window open when the party changes"] = "파티 구성이 바뀌어도 파티 찾기 창 유지",
+        ["Keep the listing open when your party changes"] = "파티 구성이 바뀌어도 모집 창 유지",
         ["Stops the Party Finder closing itself when your party changes, and reloads the listing you were viewing."]
             = "파티 구성이 바뀌어도 파티 찾기 창이 닫히지 않게 하고, 보던 모집을 다시 불러옵니다.",
-        ["Unavailable: a game update changed what this setting relies on. It will return once the plugin is updated."]
-            = "사용 불가: 게임 업데이트로 이 설정이 의존하는 부분이 바뀌었습니다. 플러그인이 업데이트되면 다시 사용할 수 있습니다.",
+        ["Not available on this game version; it needs a plugin update."]
+            = "이 게임 버전에서는 사용할 수 없습니다. 플러그인 업데이트가 필요합니다.",
         ["Listings"] = "모집 목록",
         ["True time-based sorting"] = "남은 시간 순 정렬",
         ["Orders each page by the time listings have left, instead of grouping them by duty."] = "임무별로 묶는 대신, 각 페이지의 모집을 남은 시간 순으로 정렬합니다.",
@@ -122,9 +142,9 @@ public static class Loc
             = "파티 찾기 목록을 보는 동안 일정 간격으로 다시 불러옵니다.",
         ["Refresh interval"] = "새로 고침 간격",
         [" s"] = "초",
-        ["Right-Click Player Name to View Their Recruitment"] = "플레이어 이름 우클릭으로 모집 정보 보기",
-        ["Adds a 'View Recruitment' option when you right-click a player. If they're hosting a Party Finder listing, it finds and opens it."]
-            = "플레이어를 우클릭하면 메뉴에 '모집 정보 보기'가 추가됩니다. 그 사람이 파티 찾기 모집을 올렸다면 그 모집을 찾아서 열어줍니다.",
+        ["Right-click a name to view their recruitment"] = "이름 우클릭으로 모집 정보 보기",
+        ["Adds View Recruitment to a player's context menu, which opens their Party Finder listing."]
+            = "플레이어 우클릭 메뉴에 '모집 정보 보기'를 추가합니다. 누르면 그 플레이어의 파티 찾기 모집을 엽니다.",
         ["View Recruitment"] = "모집 정보 보기",
         ["Unable to request this player's Party Finder listing."] = "이 플레이어의 파티 찾기 모집을 요청할 수 없습니다.",
         ["Blacklist"] = "차단 목록",
@@ -132,7 +152,7 @@ public static class Loc
         ["Marks players on your in-game blacklist with a BL tag in the member info overlay."]
             = "게임 내 차단 목록에 있는 플레이어를 멤버 정보 오버레이에 BL 태그로 표시합니다.",
         ["Refresh blacklist"] = "차단 목록 새로 고침",
-        ["Re-reads the blacklist from the game and saves the result."] = "게임에서 차단 목록을 다시 읽어 저장합니다.",
+        ["Re-reads your blacklist from the game and saves it."] = "게임에서 차단 목록을 다시 읽어 저장합니다.",
 
         // ── Overlays page ────────────────────────────────────────────────────
         ["Member info overlay"] = "멤버 정보 오버레이",
@@ -189,8 +209,20 @@ public static class Loc
         ["Position"] = "위치",
         ["Where the overlay sits relative to the party list. Unbound lets you drag it anywhere."]
             = "파티 목록 기준 오버레이 위치입니다. 자유 배치를 고르면 원하는 곳으로 옮길 수 있습니다.",
+        ["Look up automatically"] = "자동으로 조회",
+        ["Looks the party up whenever it or the selected duty changes. Turn it off to look up only with the buttons under the duty picker."]
+            = "파티 구성이나 선택한 임무가 바뀔 때마다 파티원을 조회합니다. 끄면 임무 선택 목록 아래의 버튼으로만 조회합니다.",
         ["Hide in duties"] = "임무 중 숨기기",
         ["Hide in combat"] = "전투 중 숨기기",
+        ["Preview"] = "미리 보기",
+        ["Sample players and lookup results."] = "예시 플레이어와 조회 결과로 오버레이를 미리 봅니다.",
+        ["Preview Member Info Overlay"] = "멤버 정보 오버레이 미리 보기",
+        ["Preview Party List Overlay"] = "파티 목록 오버레이 미리 보기",
+        ["Turn on the Member Info Overlay to preview it."] = "멤버 정보 오버레이를 켜야 미리 볼 수 있습니다.",
+        ["Turn on the Party List Overlay and at least one integration to preview it."]
+            = "파티 목록 오버레이와 연동을 하나 이상 켜야 미리 볼 수 있습니다.",
+        ["Example Player"] = "예시 플레이어",
+        ["Sample Player"] = "샘플 플레이어",
 
         // ── FFLogs page ──────────────────────────────────────────────────────
         ["FFLogs is turned on, but no API client is saved yet. Add one below."]
@@ -204,7 +236,7 @@ public static class Loc
         ["API client"] = "API 클라이언트",
         ["Create a client on FFLogs, then paste its ID and secret here."] = "FFLogs에서 클라이언트를 만든 뒤 ID와 시크릿을 여기에 붙여넣으세요.",
         ["Client ID"] = "클라이언트 ID",
-        ["Client Secret"] = "클라이언트 시크릿",
+        ["Client secret"] = "클라이언트 시크릿",
         ["Paste your client ID"] = "클라이언트 ID 붙여넣기",
         ["Paste your client secret"] = "클라이언트 시크릿 붙여넣기",
         ["Save & test"] = "저장 및 테스트",
@@ -265,7 +297,7 @@ public static class Loc
         ["Enable PlayerTrack name resolution"] = "PlayerTrack 이름 조회 사용",
         ["Reads PlayerTrack's database (read-only) to resolve otherwise-unknown party member names."]
             = "PlayerTrack 데이터베이스를 읽어(읽기 전용) 알 수 없는 파티원 이름을 조회합니다.",
-        ["Resolution priority:"] = "조회 우선순위:",
+        ["Resolution priority"] = "조회 우선순위",
         ["Adventure Plate first (freshest)"] = "모험가 카드 우선 (가장 최신)",
         ["PlayerTrack first (fastest)"] = "PlayerTrack 우선 (가장 빠름)",
         ["Tries the live adventure plate first (most up-to-date name). If the plate is hidden or the lookup fails, falls back to PlayerTrack."]
@@ -314,6 +346,7 @@ public static class Loc
         ["Blurs the game world behind the window."] = "창 뒤의 게임 화면을 흐리게 합니다.",
         ["Reset window"] = "창 설정 초기화",
         ["Blue (default)"] = "블루 (기본)",
+        ["Blue"] = "블루",
         ["Ocean"] = "오션",
         ["Teal"] = "청록",
         ["Forest"] = "포레스트",
@@ -323,8 +356,8 @@ public static class Loc
 
         // ── About page ───────────────────────────────────────────────────────
         ["Passport Checker Reborn"] = "Passport Checker Reborn",
-        ["Passport Checker Reborn is an open-source alternative to the PFFinder plugin. It shows a member-info overlay alongside party finder listings, integrates with Tomestone.gg and FFLogs for quick prog-point lookups, and offers quality-of-life improvements to the party finder UI."]
-            = "Passport Checker Reborn은 PFFinder 플러그인의 오픈소스 대안입니다. 파티 찾기 모집 옆에 멤버 정보 오버레이를 표시하고, Tomestone.gg 및 FFLogs와 연동해 빠른 진행도 조회를 제공하며, 파티 찾기 UI에 편의 기능을 더합니다.",
+        ["An open-source alternative to the PFFinder plugin. It shows a member info overlay beside Party Finder listings, looks up prog points on Tomestone.gg and FFLogs, and adds quality-of-life improvements to the Party Finder."]
+            = "PFFinder 플러그인의 오픈소스 대안입니다. 파티 찾기 모집 옆에 멤버 정보 오버레이를 표시하고, Tomestone.gg와 FFLogs에서 진행도를 조회하며, 파티 찾기에 편의 기능을 더합니다.",
         ["Support the original developers on Ko-fi"] = "Ko-fi로 원작자 후원하기",
         ["Goes to the original Passport Checker Reborn team (The Combat Reborn Team), not to the maintainer of this Custom version."]
             = "원작 Passport Checker Reborn 개발팀(The Combat Reborn Team)에게 가는 후원입니다. 이 커스텀 버전 관리자에게 가는 후원이 아닙니다.",
@@ -347,13 +380,13 @@ public static class Loc
             = "저장된 모든 콘텐츠 ID → 이름/서버 매핑과 이름 기록을 디스크에서 삭제합니다. 플레이어를 다시 만나면 이름이 재학습됩니다.\nSHIFT를 누른 채 클릭하면 버튼이 활성화됩니다.",
         ["Blacklisted players"] = "차단 목록 인원",
         ["Your in-game blacklist, as last read from the game."] = "마지막으로 게임에서 읽어온 차단 목록입니다.",
-        ["Clears the persisted blacklist cache, then re-reads from the game."] = "저장된 차단 목록 캐시를 비운 뒤 게임에서 다시 읽습니다.",
+        ["Clears the saved blacklist cache, then re-reads it from the game."] = "저장된 차단 목록 캐시를 비운 뒤 게임에서 다시 읽습니다.",
         ["Clear cached names?"] = "저장된 이름을 삭제할까요?",
         ["This permanently deletes all {0} stored names and their history. This cannot be undone."]
             = "저장된 이름 {0}개와 이름 기록을 영구히 삭제합니다. 되돌릴 수 없습니다.",
 
         // ── Command help (shown in the Dalamud plugin installer / help list) ──
-        ["Open the settings window."] = "설정 창을 엽니다.",
+        ["Open Passport Checker Reborn menu."] = "Passport Checker Reborn 메뉴를 엽니다.",
         ["Toggle the Party List Overlay on or off."] = "파티 목록 오버레이를 켜거나 끕니다.",
 
         // ── PF member info overlay ───────────────────────────────────────────
@@ -361,22 +394,18 @@ public static class Loc
         ["No party finder listing selected."] = "선택된 파티 찾기 모집이 없습니다.",
         ["Open a PF detail window to see member info."] = "파티 찾기 상세 창을 열면 멤버 정보가 표시됩니다.",
         ["Not a high-end duty."] = "고난도 임무가 아닙니다.",
-        ["Tomestone Lookup"] = "Tomestone 조회",
         ["Tomestone API Key Needed"] = "Tomestone API 키 필요",
-        ["Configure your Tomestone API key in Settings → Tomestone."] = "설정 → Tomestone에서 Tomestone API 키를 설정하세요.",
-        ["FFLogs Lookup"] = "FFLogs 조회",
+        ["Add your Tomestone API key in Settings → Tomestone."] = "설정 → Tomestone에서 Tomestone API 키를 입력하세요.",
         ["FFLogs API Key Needed"] = "FFLogs API 키 필요",
-        ["Configure your FFLogs credentials in Settings → FFLogs."] = "설정 → FFLogs에서 FFLogs 자격 증명을 설정하세요.",
-        ["Waiting for player names to be resolved…"] = "플레이어 이름 확인 중…",
-        ["Looking up Tomestone data for all players…"] = "모든 플레이어의 Tomestone 데이터 조회 중…",
-        ["Look up Tomestone data for all players"] = "모든 플레이어의 Tomestone 데이터 조회",
-        ["Tomestone data already loaded for this listing"] = "이 모집의 Tomestone 데이터를 이미 불러왔습니다",
-        ["Looking up FFLogs data for all players…"] = "모든 플레이어의 FFLogs 데이터 조회 중…",
-        ["Look up FFLogs data for all players"] = "모든 플레이어의 FFLogs 데이터 조회",
-        ["FFLogs data already loaded for this listing"] = "이 모집의 FFLogs 데이터를 이미 불러왔습니다",
+        ["Add your FFLogs API client in Settings → FFLogs."] = "설정 → FFLogs에서 FFLogs API 클라이언트 정보를 입력하세요.",
+        ["Resolving player names"] = "플레이어 이름 확인 중",
+        // Lookup button tooltips ({0}=Tomestone or FFLogs).
+        ["Looking up {0} data for all players…"] = "모든 플레이어의 {0} 데이터 조회 중…",
+        ["Look up {0} data for all players"] = "모든 플레이어의 {0} 데이터 조회",
+        ["{0} data already loaded for this listing"] = "이 모집의 {0} 데이터를 이미 불러왔습니다",
         ["Fetching more data…"] = "데이터 더 가져오는 중…",
         ["Player"] = "플레이어",
-        ["Name"] = "이름",
+        ["Unresolved Player {0}"] = "미확인 플레이어 {0}",
         ["Private"] = "비공개",
         ["Adventure plate is hidden or unavailable"] = "모험가 카드가 숨겨져 있거나 사용할 수 없습니다",
         ["On your blacklist"] = "내 차단 목록에 있음",
@@ -410,7 +439,15 @@ public static class Loc
         ["{0}% wipe"] = "{0}% 전멸",
         ["Latest zone average {0}%"] = "최근 존 평균 {0}%",
         ["FF Logs uses the latest unfrozen zone and its latest partition."] = "FFLogs의 가장 최근 진행 중인 존과 그 최신 파티션 기준입니다.",
-        ["Hidden Profile"] = "비공개 프로필",
+        // Tomestone cell
+        ["Character Unavailable"] = "캐릭터 조회 불가",
+        ["Character Not Found"] = "캐릭터 없음",
+        ["Cleared"] = "클리어",
+        ["Cleared ({0})"] = "클리어 ({0})",
+        ["Best: {0}%"] = "최고 {0}%",
+        ["Activity Hidden"] = "활동 비공개",
+        ["Lookup Failed"] = "조회 실패",
+        ["Partial"] = "일부 누락",
         ["N/A"] = "해당 없음",
 
         // ── Party list overlay window ────────────────────────────────────────
@@ -428,4 +465,7 @@ public static class Loc
         ["Party List Overlay shown"] = "파티 목록 오버레이 표시됨",
         ["Party List Overlay hidden"] = "파티 목록 오버레이 숨김",
     };
+
+    private static readonly Dictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> KoreanByLabel
+        = Korean.GetAlternateLookup<ReadOnlySpan<char>>();
 }

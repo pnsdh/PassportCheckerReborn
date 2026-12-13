@@ -2,8 +2,8 @@ using Dalamud.Interface.Textures;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Utility;
-using ClassJob = Lumina.Excel.Sheets.ClassJob;
-using PassportCheckerReborn.Services;
+using PassportCheckerReborn.Integrations.FFLogs;
+using PassportCheckerReborn.Players;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -14,9 +14,9 @@ namespace PassportCheckerReborn.Windows;
 /// Material-styled pieces shared by the member info and party list overlays. Every cell lines its
 /// text up with the frame height, so rows read evenly next to job icons and badges.
 /// </summary>
-internal static class OverlayWidgets
+internal static partial class OverlayWidgets
 {
-    public const ImGuiTableFlags TableFlags =
+    private const ImGuiTableFlags TableFlags =
         ImGuiTableFlags.BordersInnerH |
         ImGuiTableFlags.SizingFixedFit;
 
@@ -65,12 +65,7 @@ internal static class OverlayWidgets
     /// <summary>A muted icon and message, for when there is nothing to list.</summary>
     public static void EmptyState(FontAwesomeIcon icon, string message, string? detail = null)
     {
-        var start = ImGui.GetCursorScreenPos();
-        var iconSize = M3Draw.MeasureIcon(icon);
-        M3Draw.Icon(ImGui.GetWindowDrawList(), icon,
-            new Vector2(start.X, start.Y + ((ImGui.GetTextLineHeight() - iconSize.Y) * 0.5f)), Muted);
-
-        ImGui.SetCursorScreenPos(new Vector2(start.X + iconSize.X + M3.Space2, start.Y));
+        LeadingIcon(icon);
         using var group = ImRaii.Group();
         ImGui.TextUnformatted(message);
 
@@ -84,36 +79,135 @@ internal static class OverlayWidgets
     /// <summary>A muted status line with a leading icon, such as a loading notice under the table.</summary>
     public static void StatusLine(FontAwesomeIcon icon, string message)
     {
+        LeadingIcon(icon);
+        ImGui.TextColored(Muted, message);
+    }
+
+    /// <summary>
+    /// The party list overlay's title row, with a hide button at its trailing edge. Returns true when the
+    /// button was clicked.
+    /// </summary>
+    public static bool PartyHeader(string? dutyName, string? hideTooltip = null)
+    {
+        var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
+        Header(Loc.T("Party Members"), dutyName);
+        var top = ImGui.GetItemRectMin().Y;
+        var bottom = ImGui.GetItemRectMax().Y;
+        var diameter = M3.FitText(26f, 4f);
+        ImGui.SameLine(0f, M3.Space2);
+        var minimumX = ImGui.GetCursorScreenPos().X;
+        ImGui.SetCursorScreenPos(new Vector2(MathF.Max(minimumX, right - diameter), (top + bottom - diameter) * 0.5f));
+        var clicked = M3Widgets.IconButton("##hide_party_overlay", FontAwesomeIcon.EyeSlash, hideTooltip, diameter: diameter);
+        ImGuiP.GetCurrentWindow().DC.CursorMaxPos.X = minimumX + diameter;
+        return clicked;
+    }
+
+    /// <summary>The "Duty" label and picker. Returns true when the selection changed.</summary>
+    public static bool DutySelector(string id, ref int dutyIndex, IReadOnlyList<string> duties)
+    {
+        var label = Loc.T("Duty");
+        var origin = ImGui.GetCursorScreenPos();
+        var labelSize = ImGui.CalcTextSize(label);
+        var labelY = origin.Y + ((M3Widgets.ComboHeight - labelSize.Y) * 0.5f);
+        ImGui.GetWindowDrawList().AddText(new Vector2(origin.X, labelY), M3.U32(Muted), label);
+        ImGui.SetCursorScreenPos(origin + new Vector2(labelSize.X + M3.Space2, 0f));
+        return M3Widgets.Combo(id, ref dutyIndex, duties, 320f * M3.Scale);
+    }
+
+    /// <summary>One service's batch lookup button: its label, icon, whether it can be clicked, and its tooltip.</summary>
+    public readonly record struct LookupButton(string Label, FontAwesomeIcon Icon, bool Enabled, string Tooltip)
+    {
+        public bool Draw(string id, float? width = null, bool transitioning = false)
+        {
+            return M3Widgets.Button(id, Label, M3ButtonStyle.Tonal, Icon, width, Enabled, transitioning ? null : Tooltip);
+        }
+    }
+
+    /// <summary>
+    /// The Tomestone lookup button. <paramref name="loaded"/> (every member already has data) shows it as done
+    /// and disabled.
+    /// </summary>
+    public static LookupButton TomestoneLookupButton(Configuration cfg, bool loading, bool loaded = false) =>
+        CreateLookupButton("Tomestone", cfg.HasTomestoneKey(), Loc.T("Tomestone API Key Needed"), loading, loaded,
+            Loc.T("Add your Tomestone API key in Settings → Tomestone."));
+
+    /// <summary>The FFLogs lookup button; see <see cref="TomestoneLookupButton"/>.</summary>
+    public static LookupButton FFLogsLookupButton(Configuration cfg, bool loading, bool loaded = false) =>
+        CreateLookupButton("FFLogs", cfg.HasFFLogsCredentials(), Loc.T("FFLogs API Key Needed"), loading, loaded,
+            Loc.T("Add your FFLogs API client in Settings → FFLogs."));
+
+    /// <summary>A button per enabled service, side by side. Returns which one was clicked.</summary>
+    public static (bool Tomestone, bool FFLogs) LookupButtons(Configuration cfg, bool tomestoneLoading = false, bool fflogsLoading = false)
+    {
+        var tomestone = cfg.EnableTomestoneIntegration && TomestoneLookupButton(cfg, tomestoneLoading).Draw("##ts_all");
+        if (cfg.EnableTomestoneIntegration && cfg.EnableFFLogsIntegrationOverlay)
+        {
+            ImGui.SameLine(0f, M3.Space2);
+        }
+
+        var fflogs = cfg.EnableFFLogsIntegrationOverlay && FFLogsLookupButton(cfg, fflogsLoading).Draw("##ff_all");
+        return (tomestone, fflogs);
+    }
+
+    private static LookupButton CreateLookupButton(string name, bool configured, string unconfiguredLabel, bool loading, bool loaded, string unconfiguredTooltip)
+    {
+        return !configured ? new(unconfiguredLabel, FontAwesomeIcon.Key, false, unconfiguredTooltip)
+            : loading ? new(name, FontAwesomeIcon.HourglassHalf, false, string.Format(Loc.T("Looking up {0} data for all players…"), name))
+            : loaded ? new(name, FontAwesomeIcon.Check, false, string.Format(Loc.T("{0} data already loaded for this listing"), name))
+            : new(name, FontAwesomeIcon.Search, true, string.Format(Loc.T("Look up {0} data for all players"), name));
+    }
+
+    private static void LeadingIcon(FontAwesomeIcon icon)
+    {
         var start = ImGui.GetCursorScreenPos();
         var iconSize = M3Draw.MeasureIcon(icon);
         M3Draw.Icon(ImGui.GetWindowDrawList(), icon,
             new Vector2(start.X, start.Y + ((ImGui.GetTextLineHeight() - iconSize.Y) * 0.5f)), Muted);
 
         ImGui.SetCursorScreenPos(new Vector2(start.X + iconSize.X + M3.Space2, start.Y));
-        ImGui.TextColored(Muted, message);
     }
 
-    // ── Table ────────────────────────────────────────────────────────────────
-
-    public static void BeginHeaderRow()
+    /// <summary>
+    /// Begins the member table (Player, then Tomestone and FFLogs when shown) and draws its header row in the
+    /// Material data-table style: small, uppercase, muted. End it with <c>ImGui.EndTable</c> when this returns true.
+    /// </summary>
+    public static bool BeginMemberTable(string id, bool hasTomestone, bool hasFFLogs)
     {
-        ImGui.TableNextRow(ImGuiTableRowFlags.Headers);
-    }
+        ReadOnlySpan<string?> columns = [Loc.T("Player"), hasTomestone ? "Tomestone" : null, hasFFLogs ? "FFLogs" : null];
+        if (!ImGui.BeginTable(id, 1 + (hasTomestone ? 1 : 0) + (hasFFLogs ? 1 : 0), TableFlags))
+        {
+            return false;
+        }
 
-    /// <summary>A column label in the Material data-table style: small, uppercase, muted.</summary>
-    public static void HeaderCell(string label)
-    {
-        ImGui.TableNextColumn();
+        foreach (var column in columns)
+        {
+            if (column != null)
+            {
+                ImGui.TableSetupColumn(column, ImGuiTableColumnFlags.WidthFixed);
+            }
+        }
+
+        ImGui.TableNextRow();
+        ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.GetColorU32(ImGuiCol.TableHeaderBg));
         using var font = ImRaii.PushFont(M3.LabelSmall);
         using var color = ImRaii.PushColor(ImGuiCol.Text, Muted);
-        ImGui.TextUnformatted(label.ToUpperInvariant());
+        foreach (var column in columns)
+        {
+            if (column != null)
+            {
+                ImGui.TableNextColumn();
+                ImGui.TextUnformatted(column.ToUpperInvariant());
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Draws the job's icon at frame height, falling back to its abbreviation.</summary>
     public static void JobIcon(string jobAbbreviation)
     {
         // Drawn by the library, as upstream does (27dbf97), once the icon has loaded.
-        if (GetJobIconId(jobAbbreviation) is { } iconId && GetIconTexture(iconId) is not null)
+        if (Jobs.GetIconId(jobAbbreviation) is { } iconId && GetIconTexture(iconId) is not null)
         {
             M3Widgets.GameIcon(iconId, ImGui.GetFrameHeight());
             return;
@@ -124,14 +218,27 @@ internal static class OverlayWidgets
     }
 
     /// <summary>
-    /// Text that opens <paramref name="url"/> when clicked, underlined on hover like a link.
-    /// <paramref name="drawTooltip"/>, when given, replaces the plain <paramref name="tooltip"/> text.
+    /// A resolved member's name, linked to their FFLogs character page (built from name and world, so it costs
+    /// no FFLogs API points; Tomestone has no KR data), underlined on hover like a link. Without a page it is
+    /// plain text. <paramref name="drawTooltip"/>, when given, draws the hover tooltip instead of the default
+    /// click hint; it is told whether the name is a link.
     /// </summary>
-    public static void LinkText(string text, string url, Vector4? color = null, string? tooltip = null, Action? drawTooltip = null)
+    public static void PlayerLink(string text, PartyMemberInfo member, Vector4? color = null, Action<bool>? drawTooltip = null)
     {
         var tone = color ?? M3.Scheme.OnSurface;
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(tone, text);
+
+        var url = FFLogsQuery.GetCharacterPageUrl(member.Name, member.World);
+        if (url is null)
+        {
+            if (drawTooltip is not null && ImGui.IsItemHovered())
+            {
+                drawTooltip(false);
+            }
+
+            return;
+        }
 
         if (ImGui.IsItemHovered())
         {
@@ -145,374 +252,17 @@ internal static class OverlayWidgets
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
             if (drawTooltip is not null)
             {
-                drawTooltip();
+                drawTooltip(true);
             }
             else
             {
-                M3Tooltip.Show(tooltip);
+                M3Tooltip.Show(Loc.T("Click to open FFLogs page"));
             }
         }
 
         if (ImGui.IsItemClicked())
         {
             Util.OpenLink(url);
-        }
-    }
-
-    /// <summary>Placeholder for a cell whose lookup is still running.</summary>
-    public static void Pending()
-    {
-        ImGui.AlignTextToFramePadding();
-        MutedText("…");
-    }
-
-    // ── Tomestone ────────────────────────────────────────────────────────────
-
-    public static void TomestoneCell(TomestoneCharacterInfo? info)
-    {
-        var s = M3.Scheme;
-        ImGui.AlignTextToFramePadding();
-
-        if (info == null)
-        {
-            MutedText(Loc.T("Hidden Profile"));
-            return;
-        }
-
-        if (info.NoLogs)
-        {
-            MutedText(Loc.T("No Logs"));
-            return;
-        }
-
-        var hasClears = info.TotalClears.HasValue && info.TotalClears.Value > 0;
-        var hasProgPoint = !string.IsNullOrWhiteSpace(info.ProgPoint);
-        var hasBestPercent = info.BestPercent.HasValue;
-
-        if (hasClears)
-        {
-            var clearsText = "Cleared";
-            if (!string.IsNullOrWhiteSpace(info.CompletionWeek))
-            {
-                clearsText += $" ({info.CompletionWeek})";
-            }
-
-            ImGui.TextColored(s.Success, clearsText);
-
-            if (hasBestPercent)
-            {
-                ImGui.SameLine();
-                ImGui.TextColored(s.Success, $"Best: {info.BestPercent:F1}%");
-            }
-        }
-        else if (hasProgPoint)
-        {
-            var progText = info.ProgPoint!;
-            if (!string.IsNullOrWhiteSpace(info.DisplayPercent))
-            {
-                progText += $" ({info.DisplayPercent})";
-            }
-
-            ImGui.TextColored(s.Warning, progText);
-        }
-        else if (hasBestPercent)
-        {
-            ImGui.TextColored(s.Warning, $"Best: {info.BestPercent:F1}%");
-        }
-        else
-        {
-            MutedText(Loc.T("Hidden Profile"));
-        }
-    }
-
-    // ── FFLogs ───────────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Renders the FFLogs cell for a member — the single source of truth shared by both overlays. Handles
-    /// lookup failure, the unmapped zone-average fallback, multi-phase (P1/P2), single clears, progression,
-    /// and no-logs. The caller is responsible for the "still loading" and private-slot cases.
-    /// </summary>
-    public static void FFLogsCell(EncounterParseResult? result, PartyMemberInfo member)
-    {
-        ImGui.AlignTextToFramePadding();
-
-        if (result is null || !result.HasData)
-        {
-            if (result?.FetchFailed == true)
-            {
-                LookupFailed();
-            }
-            else if (result?.CharacterNotFound == true)
-            {
-                NotOnFFLogs();
-            }
-            else if (result?.RankingsHidden == true)
-            {
-                RankingsHidden();
-            }
-            else
-            {
-                NoLogs(result);
-            }
-
-            return;
-        }
-
-        if (!result.IsEncounterSpecific)
-        {
-            // Unmapped duty: the only signal we have is the character's current-tier average.
-            if (result.BestParse.HasValue)
-            {
-                // Upstream's wording and tooltip (bc7bb6e).
-                ParseTemplate(Loc.T("Latest zone average {0}%"), result.BestParse.Value);
-                if (ImGui.IsItemHovered())
-                {
-                    M3Tooltip.Show(Loc.T("FF Logs uses the latest unfrozen zone and its latest partition."));
-                }
-            }
-            else
-            {
-                MutedText(Loc.T("N/A"));
-            }
-
-            return;
-        }
-
-        var hasMultiPhaseData = result.Phase1TotalKills.HasValue ||
-                                result.Phase2TotalKills.HasValue ||
-                                result.Phase1BestParse.HasValue ||
-                                result.Phase2BestParse.HasValue ||
-                                result.Phase2LowestBossHpPct.HasValue;
-
-        if (hasMultiPhaseData)
-        {
-            // Both phases on ONE line, compact: "P1 30킬 95.0%   P2 14킬 90.0%". Each phase keeps its own kill
-            // count and parse/progression (P1 and P2 usually differ), but the per-job icon + best-on-a-different-
-            // job are dropped here — showing them for both phases would make the line too wide.
-            PhaseCompact("P1", result.Phase1Result);
-            ImGui.SameLine(0f, M3.Space3);
-            PhaseCompact("P2", result.Phase2Result);
-        }
-        else if (result.TotalKills > 0)
-        {
-            ClearedCell(result, member);
-        }
-        else if (result.LowestBossHpPct.HasValue)
-        {
-            Progression(result);
-        }
-        else
-        {
-            NoLogs(result);
-        }
-    }
-
-    /// <summary>
-    /// A muted "No logs". Where FFLogs doesn't record progression for the duty, a tooltip says that only
-    /// clears are shown, so it isn't read as "never attempted".
-    /// </summary>
-    private static void NoLogs(EncounterParseResult? result)
-    {
-        MutedText(Loc.T("No logs"));
-        if (result?.ProgressionNotTracked == true && ImGui.IsItemHovered())
-        {
-            M3Tooltip.Show(Loc.T("FFLogs doesn't record progression for this duty, so only clears are shown."));
-        }
-    }
-
-    /// <summary>
-    /// FFLogs' own percentile colours. These stay fixed rather than following the theme, so parses
-    /// read the way players already know them.
-    /// </summary>
-    public static Vector4 ParseColor(double percentile) => percentile switch
-    {
-        >= 99 => new Vector4(0.898f, 0.800f, 0.502f, 1.0f),  // Gold (99+)
-        >= 95 => new Vector4(0.894f, 0.510f, 0.200f, 1.0f),  // Orange (95-98)
-        >= 75 => new Vector4(0.635f, 0.282f, 0.808f, 1.0f),  // Purple (75-94)
-        >= 50 => new Vector4(0.118f, 0.392f, 1.000f, 1.0f),  // Blue (50-74)
-        >= 25 => new Vector4(0.118f, 0.784f, 0.118f, 1.0f),  // Green (25-49)
-        _ => new Vector4(0.600f, 0.600f, 0.600f, 1.0f),  // Grey (<25)
-    };
-
-    /// <summary>One phase of a two-phase fight, compact: "P1 &lt;kills&gt;킬 &lt;parse&gt;%", "P1 &lt;pct&gt;% 전멸", or "P1 기록 없음".</summary>
-    private static void PhaseCompact(string label, EncounterParseResult? phase)
-    {
-        MutedText(label);
-        ImGui.SameLine();
-
-        if (phase is { FetchFailed: true, HasData: false })
-        {
-            LookupFailed();
-            return;
-        }
-
-        if (phase is null || !phase.HasData)
-        {
-            MutedText(Loc.T("No logs"));
-            return;
-        }
-
-        if (phase.TotalKills > 0)
-        {
-            ImGui.TextColored(M3.Scheme.Success, string.Format(Loc.T("Cleared {0}X"), phase.TotalKills));
-            if (phase.BestParse.HasValue)
-            {
-                ImGui.SameLine();
-                ImGui.TextColored(ParseColor(phase.BestParse.Value), $"{phase.BestParse.Value:F1}%");
-            }
-        }
-        else if (phase.LowestBossHpPct.HasValue)
-        {
-            ImGui.TextColored(M3.Scheme.Warning, string.Format(Loc.T("{0}% wipe"), phase.LowestBossHpPct.Value.ToString("F1")));
-        }
-        else
-        {
-            MutedText(Loc.T("No logs"));
-        }
-    }
-
-    /// <summary>Single-encounter clear: "Cleared NX" + current-job parse (icon), "-%", or nothing for a non-combat job.</summary>
-    private static void ClearedCell(EncounterParseResult result, PartyMemberInfo member)
-    {
-        var s = M3.Scheme;
-        var clearedText = string.Format(Loc.T("Cleared {0}X"), result.TotalKills);
-        var spec = FFLogsService.GetSpecForJob(member.JobAbbreviation);
-
-        if (result.CurrentJobBestParse.HasValue)
-        {
-            // "46킬 · [current job icon] 1%" — the icon makes clear the % is for the job they're bringing.
-            ImGui.TextColored(s.Success, clearedText + " ·");
-            ImGui.SameLine();
-            JobIconInline(member.JobAbbreviation, FFLogsService.GetJobIconIdForSpec(spec));
-            ImGui.SameLine();
-            ImGui.TextColored(ParseColor(result.CurrentJobBestParse.Value), $"{result.CurrentJobBestParse.Value:F1}%");
-        }
-        else if (spec is not null)
-        {
-            // Combat job that cleared but has no ranked parse for this fight: clear + [icon] -%.
-            ImGui.TextColored(s.Success, clearedText + " ·");
-            ImGui.SameLine();
-            JobIconInline(member.JobAbbreviation, FFLogsService.GetJobIconIdForSpec(spec));
-            ImGui.SameLine();
-            MutedText("-%");
-        }
-        else
-        {
-            // Non-combat job (crafter/gatherer): no combat parse to show — just the clear, plus the best
-            // parse on a real job (via BestParseOnDifferentJob below).
-            ImGui.TextColored(s.Success, clearedText);
-        }
-
-        BestParseOnDifferentJob(result, member);
-    }
-
-    /// <summary>
-    /// Draws a no-kill progression pull, always tagged as a wipe so it can't be mistaken for a parse
-    /// percentile. Phased fights read "P3 8.8% 전멸"; phase-less fights read "8.8% 전멸".
-    /// </summary>
-    private static void Progression(EncounterParseResult result)
-    {
-        if (!result.LowestBossHpPct.HasValue)
-        {
-            return;
-        }
-
-        var wipe = string.Format(Loc.T("{0}% wipe"), result.LowestBossHpPct.Value.ToString("F1"));
-        var text = result.ProgLastPhase is int ph && ph >= 2 ? $"P{ph} {wipe}" : wipe;
-        ImGui.TextColored(M3.Scheme.Warning, text);
-    }
-
-    /// <summary>A muted "Not on FFLogs" marker, distinct from "No logs", explaining what it can mean.</summary>
-    private static void NotOnFFLogs()
-    {
-        MutedText(Loc.T("Not on FFLogs"));
-        if (ImGui.IsItemHovered())
-        {
-            M3Tooltip.Show(Loc.T("FFLogs has no character with this name on this server. They may never have uploaded a log, or renamed or changed servers recently."));
-        }
-    }
-
-    /// <summary>A muted "Logs hidden" marker for a character whose FFLogs rankings are private.</summary>
-    private static void RankingsHidden()
-    {
-        MutedText(Loc.T("Logs hidden"));
-        if (ImGui.IsItemHovered())
-        {
-            M3Tooltip.Show(Loc.T("This character has made their FFLogs rankings private, so clears can't be shown."));
-        }
-    }
-
-    /// <summary>A "Lookup failed" marker (distinct from muted "No logs") with a retry hint tooltip.</summary>
-    private static void LookupFailed()
-    {
-        ImGui.TextColored(M3.Scheme.Error, Loc.T("Lookup failed"));
-        if (ImGui.IsItemHovered())
-        {
-            M3Tooltip.Show(Loc.T("FFLogs lookup failed (network or rate limit) — refresh to retry."));
-        }
-    }
-
-    /// <summary>
-    /// Renders a localized "…{0}%" parse template with only the percentage (and its trailing "%") tinted by
-    /// parse grade; the surrounding descriptive label stays muted. Falls back to a fully-coloured string if
-    /// the template has no <c>{0}</c> placeholder.
-    /// </summary>
-    private static void ParseTemplate(string template, double pct)
-    {
-        var placeholder = template.IndexOf("{0}", StringComparison.Ordinal);
-        var pctText = pct.ToString("F1");
-
-        if (placeholder < 0)
-        {
-            ImGui.TextColored(ParseColor(pct), string.Format(template, pctText));
-            return;
-        }
-
-        MutedText(template[..placeholder]);
-        ImGui.SameLine(0f, 0f);
-        ImGui.TextColored(ParseColor(pct), pctText + template[(placeholder + 3)..]);
-    }
-
-    /// <summary>
-    /// If the overall best parse is on a different job from the member's current job, draws it after
-    /// the current result with that job's icon. Draws nothing when the current job is the best job.
-    /// </summary>
-    private static void BestParseOnDifferentJob(EncounterParseResult result, PartyMemberInfo member)
-    {
-        if (!result.BestParse.HasValue || result.BestParseJobAbbreviation == null)
-        {
-            return;
-        }
-
-        if (string.Equals(result.BestParseJobAbbreviation, member.JobAbbreviation, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        if (result.CurrentJobBestParse.HasValue && result.BestParse.Value <= result.CurrentJobBestParse.Value)
-        {
-            return;
-        }
-
-        ImGui.SameLine();
-        MutedText("·");
-        ImGui.SameLine();
-        JobIconInline(result.BestParseJobAbbreviation, result.BestParseJobIconId);
-        ImGui.SameLine();
-        ImGui.TextColored(ParseColor(result.BestParse.Value), $"{result.BestParse.Value:F1}%");
-    }
-
-    /// <summary>A text-sized job icon on the current line, or a "[ABBR]" text fallback. Caller handles SameLine.</summary>
-    private static void JobIconInline(string jobAbbreviation, uint? iconId)
-    {
-        var texture = iconId.HasValue ? GetIconTexture(iconId.Value) : null;
-        if (texture is not null)
-        {
-            InlineIcon(texture);
-        }
-        else
-        {
-            ImGui.TextColored(M3.Scheme.Tertiary, $"[{jobAbbreviation}]");
         }
     }
 
@@ -535,40 +285,11 @@ internal static class OverlayWidgets
         ImGui.TextColored(Muted, text);
     }
 
-    private static uint? GetJobIconId(string jobAbbreviation)
-    {
-        if (string.IsNullOrWhiteSpace(jobAbbreviation))
-        {
-            return null;
-        }
-
-        return ClassJobIconIds.Value.TryGetValue(jobAbbreviation, out var iconId) ? iconId : null;
-    }
-
-    // Job icon for every ClassJob abbreviation, not just the combat jobs FFLogs knows: Blue Mage, crafters,
-    // gatherers and base classes too. Members' abbreviations come from this same sheet (in the client language),
-    // so they map back to their row; the game's job icons are 62100 + the ClassJob row id.
-    private static readonly Lazy<Dictionary<string, uint>> ClassJobIconIds = new(() =>
-    {
-        var ids = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase);
-        var sheet = PassportCheckerReborn.DataManager.GetExcelSheet<ClassJob>();
-        foreach (var row in sheet)
-        {
-            var abbreviation = row.Abbreviation.ToString();
-            if (row.RowId > 0 && !string.IsNullOrWhiteSpace(abbreviation))
-            {
-                ids.TryAdd(abbreviation, 62100 + row.RowId);
-            }
-        }
-
-        return ids;
-    });
-
     private static IDalamudTextureWrap? GetIconTexture(uint iconId)
     {
         try
         {
-            return PassportCheckerReborn.TextureProvider.GetFromGameIcon(new GameIconLookup(iconId)).GetWrapOrDefault();
+            return Plugin.TextureProvider.GetFromGameIcon(new GameIconLookup(iconId)).GetWrapOrDefault();
         }
         catch
         {
