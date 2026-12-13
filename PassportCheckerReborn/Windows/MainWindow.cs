@@ -32,7 +32,6 @@ public partial class MainWindow : M3FoldWindow, IDisposable
     private const string TomestoneAccountUrl = "https://tomestone.gg/profile/account";
     private const string CidClearPopupId = "###cid_clear_confirm";
 
-    private const string BrandName = "Passport Checker";
     private const float BrandLogoSize = 40f;
 
     /// <summary>Content width (unscaled) below which the navigation drawer collapses to an icon rail.</summary>
@@ -49,17 +48,9 @@ public partial class MainWindow : M3FoldWindow, IDisposable
     private const float ScaleStep = 0.05f;
     private const float MotionStepPercent = 5f;
 
-    // Upstream's presets (fab7161); names go through Loc.T when drawn.
-    private static readonly (string Name, Vector4 Color)[] AccentPresets =
-    [
-        ("Blue (default)", Configuration.DefaultAccentColor),
-        ("Ocean", M3ColorMath.FromRgb(0x2F6DB5)),
-        ("Teal", M3ColorMath.FromRgb(0x00897B)),
-        ("Forest", M3ColorMath.FromRgb(0x3E8E41)),
-        ("Amber", M3ColorMath.FromRgb(0xC98A00)),
-        ("Violet", M3ColorMath.FromRgb(0x7E57C2)),
-        ("Crimson", M3.DefaultSeed),
-    ];
+    // The library's standard presets with this plugin's default first, as upstream (27dbf97). The library
+    // translates the names.
+    private static readonly M3ColorChoice[] AccentPresets = M3Appearance.AccentPresets("Blue", Configuration.DefaultAccentColor);
 
     private readonly PassportCheckerReborn plugin;
     private readonly string version = typeof(MainWindow).Assembly.GetName().Version?.ToString() ?? "?";
@@ -196,7 +187,7 @@ public partial class MainWindow : M3FoldWindow, IDisposable
         }
 
         var labelWidth = label + (44f * scale) + M3Style.Spacing(16f, 12f) + M3Style.Spacing(14f, 10f);
-        var brandWidth = MeasureText(M3.TitleMedium, BrandName).X + ((BrandLogoSize + 26f) * scale);
+        var brandWidth = MeasureText(M3.TitleMedium, M3Brand.Name).X + (BrandLogoSize * scale) + (2f * M3.Space2) + M3.Space1;
         return MathF.Max(DrawerMinWidth * scale, MathF.Max(labelWidth, brandWidth));
     }
 
@@ -221,11 +212,6 @@ public partial class MainWindow : M3FoldWindow, IDisposable
         if (clicked != null && Enum.TryParse<Page>(clicked, out var target))
         {
             page = target;
-        }
-
-        if (expanded)
-        {
-            DrawVersionFooter();
         }
     }
 
@@ -261,80 +247,76 @@ public partial class MainWindow : M3FoldWindow, IDisposable
         return items;
     }
 
-    /// <summary>The plugin's mark at the top of the navigation column; a shortcut to the About page.</summary>
+    /// <summary>The plugin's mark at the top of the navigation column; a shortcut to the General page.</summary>
     private void DrawBrand(bool expanded)
     {
         var s = M3.Scheme;
         var scale = M3.Scale;
         var width = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
-        var logoSize = MathF.Min(BrandLogoSize * scale, width);
-        var height = logoSize + (8f * scale);
-
-        // Upstream shows the version here; this build also says it's the Custom one.
-        var gap = 1f * scale;
-        var tagline = $"v{version} · CUSTOM";
-        var nameHeight = 0f;
-        var textHeight = 0f;
-        if (expanded)
-        {
-            nameHeight = MeasureText(M3.TitleMedium, BrandName).Y;
-            textHeight = nameHeight + gap + MeasureText(M3.LabelSmall, tagline).Y;
-            height = MathF.Max(height, textHeight + (4f * scale));
-        }
+        var size = MathF.Min(BrandLogoSize * scale, width);
+        var height = size + (2f * M3.Space1);
+        var origin = ImGui.GetCursorScreenPos();
+        var max = origin + new Vector2(width, height);
 
         var pressed = ImGui.InvisibleButton("##pcr_brand", new Vector2(width, height));
         var hovered = ImGui.IsItemHovered();
-        var min = ImGui.GetItemRectMin();
-        var max = ImGui.GetItemRectMax();
         var drawList = ImGui.GetWindowDrawList();
 
         if (hovered)
         {
-            drawList.AddRectFilled(min, max, M3.U32(s.OnSurface, M3.StateHover), M3.ShapeMedium);
+            drawList.AddRectFilled(origin, max, M3.U32(s.OnSurface, M3.StateHover), M3.ShapeMedium);
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            M3Tooltip.Show(Loc.T("General"));
         }
 
-        M3Draw.FocusRing(min, max, M3.ShapeMedium);
+        M3Draw.FocusRing(origin, max, M3.ShapeMedium);
 
-        var logoX = expanded ? min.X + (8f * scale) : min.X + ((width - logoSize) * 0.5f);
-        M3Brand.DrawLogo(drawList, new Vector2(logoX, min.Y + ((height - logoSize) * 0.5f)), logoSize);
+        var logoMin = new Vector2(expanded ? origin.X + M3.Space2 : origin.X + ((width - size) * 0.5f), origin.Y + M3.Space1);
+        M3Brand.DrawLogo(drawList, logoMin, size);
 
         if (expanded)
         {
-            var textX = logoX + logoSize + (10f * scale);
-            var textWidth = MathF.Max(16f * scale, max.X - textX - (4f * scale));
-            var textTop = min.Y + ((height - textHeight) * 0.5f);
-            using (ImRaii.PushFont(M3.TitleMedium))
+            var textX = logoMin.X + size + M3.Space2;
+            var textWidth = MathF.Max(1f, max.X - textX - M3.Space1);
+            var lineGap = 2f * scale;
+            var titleFont = M3.TitleMedium;
+
+            // The name shrinks to fit rather than being cut off.
+            float titleSize;
+            float titleHeight;
+            using (ImRaii.PushFont(titleFont))
             {
-                drawList.AddText(new Vector2(textX, textTop), M3.U32(s.OnSurface, 0.98f), M3Navigation.Truncate(BrandName, textWidth));
+                var measured = ImGui.CalcTextSize(M3Brand.Name);
+                var fit = measured.X > textWidth ? textWidth / measured.X : 1f;
+                titleSize = ImGui.GetFontSize() * fit;
+                titleHeight = measured.Y * fit;
             }
+
+            // Upstream shows the version here; this build also says it's the Custom one.
+            string tagline;
+            float taglineHeight;
+            using (ImRaii.PushFont(M3.LabelSmall))
+            {
+                tagline = M3Navigation.Truncate($"v{version} · CUSTOM", textWidth);
+                taglineHeight = ImGui.CalcTextSize(tagline).Y;
+            }
+
+            var top = logoMin.Y + ((size - titleHeight - taglineHeight - lineGap) * 0.5f);
+            drawList.AddText(titleFont, titleSize, new Vector2(textX, top), M3.U32(s.OnSurface), M3Brand.Name);
 
             using (ImRaii.PushFont(M3.LabelSmall))
             {
-                drawList.AddText(new Vector2(textX, textTop + nameHeight + gap), M3.U32(s.OnSurfaceVariant, 0.9f), M3Navigation.Truncate(tagline, textWidth));
+                drawList.AddText(new Vector2(textX, top + titleHeight + lineGap), M3.U32(s.OnSurfaceVariant, 0.9f), tagline);
             }
-        }
-
-        if (hovered)
-        {
-            M3Tooltip.Show(Loc.T("About Passport Checker Reborn"));
         }
 
         if (pressed)
         {
-            page = Page.About;
+            page = Page.General;
         }
     }
 
-    /// <summary>The installed version, pinned to the bottom of the navigation column.</summary>
-    private void DrawVersionFooter()
-    {
-        var label = $"v{version}";
-        var size = M3Widgets.PillSize(label, FontAwesomeIcon.CodeBranch);
-        var bottom = ImGui.GetCursorPosY() + ImGui.GetContentRegionAvail().Y - size.Y;
-        ImGui.SetCursorPosY(MathF.Max(ImGui.GetCursorPosY() + M3.Space2, bottom));
-        _ = M3Widgets.Pill("##pcr_version", label, M3.Scheme.OnSurfaceVariant, FontAwesomeIcon.CodeBranch, Loc.T("Installed version"));
-    }
+
 
     // ─────────────────────────────────────────────────────────────────────────
     // Body
@@ -1114,14 +1096,8 @@ public partial class MainWindow : M3FoldWindow, IDisposable
         using (M3Card.Begin("appearance_theme", Loc.T("Theme"), FontAwesomeIcon.Palette,
                    subtitle: Loc.T("Applies to every Passport Checker Reborn window.")))
         {
-            var presets = new M3ColorChoice[AccentPresets.Length];
-            for (var i = 0; i < AccentPresets.Length; i++)
-            {
-                presets[i] = new(Loc.T(AccentPresets[i].Name), AccentPresets[i].Color);
-            }
-
             var accent = cfg.UiAccentColor;
-            if (M3Widgets.RowColorChoices(Loc.T("Accent color") + "###accent_color", ref accent, presets,
+            if (M3Widgets.RowColorChoices(Loc.T("Accent color") + "###accent_color", ref accent, AccentPresets,
                     Loc.T("The whole color scheme is built from this one color. Pick a preset, or the last swatch for your own color.")))
             {
                 cfg.UiAccentColor = accent with { W = 1f };
@@ -1209,51 +1185,9 @@ public partial class MainWindow : M3FoldWindow, IDisposable
             }
         }
 
-        // The window's own options, as upstream added them (8f1fb3a); the window bar's options menu has them too.
-        using (M3Card.Begin("appearance_window", Loc.T("Window"), FontAwesomeIcon.WindowMaximize, M3.Scheme.Secondary,
-                   subtitle: Loc.T("Also available from the window options menu in the top-right bar.")))
-        {
-            var pinned = IsPinned;
-            if (M3Widgets.RowSwitch(Loc.T("Pin window") + "###pin_window", ref pinned,
-                    Loc.T("Locks the window in place and keeps Escape from closing it.")))
-            {
-                IsPinned = pinned;
-            }
-
-            var clickthrough = IsClickthrough;
-            if (M3Widgets.RowSwitch(Loc.T("Clickthrough") + "###clickthrough", ref clickthrough,
-                    Loc.T("Lets clicks pass through the window. Use the top-right toggle to turn it back off.")))
-            {
-                IsClickthrough = clickthrough;
-            }
-
-            var opacity = (WindowOpacity ?? 1f) * 100f;
-            if (M3Widgets.RowDragFloat(Loc.T("Window opacity") + "###window_opacity", ref opacity, 10f, 100f, "%.0f%%",
-                    Loc.T("Adjusts the transparency of the window and its contents."), step: 5f))
-            {
-                var normalized = MathF.Round(opacity) / 100f;
-                WindowOpacity = normalized >= 0.995f ? null : normalized;
-            }
-
-            var blur = (BackgroundBlur ?? 0f) * 100f;
-            if (M3Widgets.RowDragFloat(Loc.T("Background blur") + "###background_blur", ref blur, 0f, 100f, "%.0f%%",
-                    Loc.T("Blurs the game world behind the window."), step: 5f))
-            {
-                var normalized = MathF.Round(blur) / 100f;
-                BackgroundBlur = normalized <= 0.005f ? null : normalized;
-            }
-
-            var hasWindowOverrides = IsPinned || IsClickthrough || IsTopMost || BgAlpha.HasValue || WindowOpacity.HasValue || BackgroundBlur.HasValue;
-            if (M3Widgets.Button("##appearance_reset_window", Loc.T("Reset window"), M3ButtonStyle.Text, FontAwesomeIcon.Undo, enabled: hasWindowOverrides))
-            {
-                IsPinned = false;
-                IsClickthrough = false;
-                IsTopMost = false;
-                BgAlpha = null;
-                WindowOpacity = null;
-                BackgroundBlur = null;
-            }
-        }
+        // The window's own options (pin, clickthrough, opacity, blur), as upstream draws them (27dbf97); the
+        // window bar's options menu has them too.
+        _ = M3Appearance.WindowCard(this);
     }
 
     // ─────────────────────────────────────────────────────────────────────────

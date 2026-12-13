@@ -48,6 +48,12 @@ public class PFListFilterWindow(PassportCheckerReborn plugin) : M3Window("PF Job
     // M3Window pushes the theme (at M3Window.DefaultDensity) around this.
     protected override void PreDrawThemed()
     {
+        // An overlay pinned or made click-through can't be undone from here, so neither is offered (as upstream).
+        AllowPinning = false;
+        AllowClickthrough = false;
+        IsPinned = false;
+        IsClickthrough = false;
+
         // Above the Party Finder's top-left corner, or below its bottom-left one when there is no room above.
         var gap = AddonGap * M3.Scale;
         var above = addonPosition.Y - gap;

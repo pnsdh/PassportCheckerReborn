@@ -295,7 +295,7 @@ public class PartyListWindow(PassportCheckerReborn plugin) : M3Window("Party Mem
         var dutyName = selectedDutyName is not null && selectedDutyIndex > 0 && selectedDutyIndex < dutyNames.Length
             ? dutyNames[selectedDutyIndex]
             : GetEffectiveDutyName();
-        OverlayWidgets.Header(FontAwesomeIcon.UserFriends, Loc.T("Party Members"), string.IsNullOrWhiteSpace(dutyName) ? null : dutyName);
+        OverlayWidgets.Header(Loc.T("Party Members"), string.IsNullOrWhiteSpace(dutyName) ? null : dutyName);
         var headerMin = ImGui.GetItemRectMin();
         var headerMax = ImGui.GetItemRectMax();
         contentRight = headerMax.X;

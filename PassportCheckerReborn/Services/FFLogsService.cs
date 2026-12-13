@@ -1226,8 +1226,17 @@ public sealed class FFLogsService : IDisposable
                 return (result, valid);
             }
 
+            // A member whose alias failed transiently (timeout, rate limit, server error) is left out of the
+            // result, so it's reported as failed and not cached as "no average" for the whole cache window.
+            var transientErrored = GetTransientlyErroredAliases(doc.RootElement);
+
             foreach (var i in valid)
             {
+                if (transientErrored.Contains(i))
+                {
+                    continue;
+                }
+
                 double? avg = null;
                 if (charDataEl.TryGetProperty($"p{i}", out var charEl) && charEl.ValueKind != JsonValueKind.Null &&
                     charEl.TryGetProperty("zoneRankings", out var zr) && zr.ValueKind == JsonValueKind.Object)
@@ -1370,7 +1379,7 @@ public sealed class FFLogsService : IDisposable
             // report, including other players' pulls in large shared/community logs — which would surface a
             // stranger's wipes as this player's progression.
             queryParts.Add(
-                $@"p{i}: character(name: ""{EscapeGraphQL(name)}"", serverSlug: ""{EscapeGraphQL(slug)}"", serverRegion: ""{EscapeGraphQL(region)}"") {{ recentReports(limit: {ProgressionReportLimit}) {{ data {{ masterData {{ actors(type: ""Player"") {{ id name }} }} {string.Join(" ", fightParts)} }} }} }}");
+                $@"p{i}: character(name: ""{EscapeGraphQL(name)}"", serverSlug: ""{EscapeGraphQL(slug)}"", serverRegion: ""{EscapeGraphQL(region)}"") {{ recentReports(limit: {ProgressionReportLimit}) {{ data {{ masterData {{ actors(type: ""Player"") {{ id name server }} }} {string.Join(" ", fightParts)} }} }} }}");
         }
 
         if (queryParts.Count == 0)
@@ -1416,9 +1425,10 @@ public sealed class FFLogsService : IDisposable
                             reportArr.ValueKind == JsonValueKind.Array)
                         {
                             var memberName = members[i].Name;
+                            var memberServer = GetFFLogsServer(members[i].World)?.ServerSlug;
                             foreach (var encId in encountersByMember[i])
                             {
-                                if (BestProgressionPull(reportArr, memberName, $"f{encId}") is { } best)
+                                if (BestProgressionPull(reportArr, memberName, memberServer, $"f{encId}") is { } best)
                                 {
                                     results[(i, encId)] = best;
                                 }
@@ -1463,7 +1473,7 @@ public sealed class FFLogsService : IDisposable
     /// wipe this character took part in, read from each report's aliased <paramref name="fightsAlias"/> list.
     /// Null when there is none.
     /// </summary>
-    private static EncounterParseResult? BestProgressionPull(JsonElement reports, string memberName, string fightsAlias)
+    private static EncounterParseResult? BestProgressionPull(JsonElement reports, string memberName, string? memberServer, string fightsAlias)
     {
         double? bestFightPct = null;
         double? bestBossPct = null;
@@ -1476,9 +1486,9 @@ public sealed class FFLogsService : IDisposable
                 continue;
             }
 
-            // Actor ids for this character in this report (matched by name). recentReports is scoped to this
-            // character, so they are present; used to drop other players' fights.
-            var myActorIds = CollectActorIds(report, memberName);
+            // Actor ids for this character in this report (matched by name and server). recentReports is scoped
+            // to this character, so they are present; used to drop other players' fights.
+            var myActorIds = CollectActorIds(report, memberName, memberServer);
 
             if (!report.TryGetProperty(fightsAlias, out var fightsEl) || fightsEl.ValueKind != JsonValueKind.Array)
             {
@@ -1539,7 +1549,7 @@ public sealed class FFLogsService : IDisposable
     /// only the character's own fights, since a report can contain many other players' pulls (large shared or
     /// community logs). <c>recentReports</c> is scoped to this character, so a match is expected to exist.
     /// </summary>
-    private static HashSet<int> CollectActorIds(JsonElement report, string name)
+    private static HashSet<int> CollectActorIds(JsonElement report, string name, string? server)
     {
         var ids = new HashSet<int>();
         if (report.TryGetProperty("masterData", out var md)
@@ -1551,6 +1561,7 @@ public sealed class FFLogsService : IDisposable
             {
                 if (actor.TryGetProperty("name", out var an) && an.ValueKind == JsonValueKind.String
                     && string.Equals(an.GetString(), name, StringComparison.Ordinal)
+                    && OnServer(actor, server)
                     && actor.TryGetProperty("id", out var ai) && ai.ValueKind == JsonValueKind.Number)
                 {
                     ids.Add(ai.GetInt32());
@@ -1559,6 +1570,29 @@ public sealed class FFLogsService : IDisposable
         }
 
         return ids;
+    }
+
+    /// <summary>
+    /// Whether a report actor is on <paramref name="server"/> (an FFLogs slug such as "carbuncle"), so a same-name
+    /// player from another world in a shared log isn't counted, as upstream does (bc7bb6e). FFLogs gives the
+    /// English server name ("Carbuncle") here, even for Korean characters, but sometimes no server at all, and a
+    /// character can show up that way in their own report; those still match by name, unlike upstream, which
+    /// would lose that report's pulls.
+    /// </summary>
+    private static bool OnServer(JsonElement actor, string? server)
+    {
+        if (string.IsNullOrEmpty(server)
+            || !actor.TryGetProperty("server", out var serverEl)
+            || serverEl.ValueKind != JsonValueKind.String
+            || serverEl.GetString() is not { Length: > 0 } actorServer)
+        {
+            return true;
+        }
+
+        return string.Equals(ServerKey(actorServer), ServerKey(server), StringComparison.OrdinalIgnoreCase);
+
+        // "Carbuncle" / "carbuncle", and names with spaces or hyphens in their slug form.
+        static string ServerKey(string s) => s.Replace(" ", string.Empty).Replace("-", string.Empty);
     }
 
     /// <summary>

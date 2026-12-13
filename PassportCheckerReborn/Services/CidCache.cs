@@ -2,7 +2,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 
@@ -225,13 +224,28 @@ public sealed class CidCache : IDisposable
             candidates.AddRange(seedHistory);
         }
 
-        var merged = candidates
-            .Where(p => !string.IsNullOrEmpty(p.Name) && !string.Equals(p.Name, newName, StringComparison.Ordinal))
-            .GroupBy(p => p.Name, StringComparer.Ordinal)
-            .Select(g => g.OrderByDescending(p => p.SeenUntil).First())
-            .OrderByDescending(p => p.SeenUntil)
-            .Take(MaxPreviousNames)
-            .ToList();
+        // The most recent sighting of each name other than the new one (the first wins a tie).
+        var newestByName = new Dictionary<string, PreviousName>(StringComparer.Ordinal);
+        foreach (var p in candidates)
+        {
+            if (string.IsNullOrEmpty(p.Name) || string.Equals(p.Name, newName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!newestByName.TryGetValue(p.Name, out var kept) || p.SeenUntil > kept.SeenUntil)
+            {
+                newestByName[p.Name] = p;
+            }
+        }
+
+        // Newest first, capped.
+        var merged = new List<PreviousName>(newestByName.Values);
+        merged.Sort((a, b) => b.SeenUntil.CompareTo(a.SeenUntil));
+        if (merged.Count > MaxPreviousNames)
+        {
+            merged.RemoveRange(MaxPreviousNames, merged.Count - MaxPreviousNames);
+        }
 
         return merged.Count == 0 ? null : merged;
     }

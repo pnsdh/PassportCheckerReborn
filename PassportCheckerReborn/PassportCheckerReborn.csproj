@@ -2,7 +2,7 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
 	<Description>Alternative to PFFinder.</Description>
-	<Version>7.5.8.1</Version>
+	<Version>7.5.8.2</Version>
 	<PackageProjectUrl>https://github.com/goatcorp/SamplePlugin</PackageProjectUrl>
 	<PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
 	<IsPackable>false</IsPackable>
@@ -46,6 +46,15 @@
   <!-- The UI library: the pnsdh fork of RebornMaterial (Hangul fonts etc.), as a git submodule. -->
   <ItemGroup>
 	<ProjectReference Include="..\lib\RebornMaterial\RebornMaterial\RebornMaterial.csproj" />
+  </ItemGroup>
+
+  <!-- As upstream (bc7bb6e): LINQ is banned, use loops or span-based alternatives. -->
+  <ItemGroup>
+	<PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0">
+	  <PrivateAssets>all</PrivateAssets>
+	  <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+	</PackageReference>
+	<AdditionalFiles Include="BannedSymbols.txt" />
   </ItemGroup>
 
     <!-- Keep referenced DLLs out of the output: Dalamud provides everything else the plugin uses (RebornMaterial ships with it). -->

@@ -54,6 +54,12 @@ public class PFWindow(PassportCheckerReborn plugin) : M3Window("PF Member Info##
     // M3Window pushes the theme (at M3Window.DefaultDensity) around this.
     protected override unsafe void PreDrawThemed()
     {
+        // An overlay pinned or made click-through can't be undone from here, so neither is offered (as upstream).
+        AllowPinning = false;
+        AllowClickthrough = false;
+        IsPinned = false;
+        IsClickthrough = false;
+
         // Position this window to the left or right of the PF Details addon.
         //
         // Uses GameGui.GetAddonByName to find the LookingForGroupDetail addon,
@@ -158,7 +164,7 @@ public class PFWindow(PassportCheckerReborn plugin) : M3Window("PF Member Info##
 
         var members = plugin.PartyFinderManager.CurrentMembers;
 
-        OverlayWidgets.Header(FontAwesomeIcon.Users, Loc.T("Member Info"), string.IsNullOrWhiteSpace(dutyName) ? null : dutyName);
+        OverlayWidgets.Header(Loc.T("Member Info"), string.IsNullOrWhiteSpace(dutyName) ? null : dutyName);
         ImGui.Dummy(new Vector2(0f, M3.Space1));
 
         if (members.Count == 0)

@@ -18,13 +18,12 @@ internal static class OverlayWidgets
 {
     public const ImGuiTableFlags TableFlags =
         ImGuiTableFlags.BordersInnerH |
-        ImGuiTableFlags.SizingFixedFit |
-        ImGuiTableFlags.NoHostExtendX;
+        ImGuiTableFlags.SizingFixedFit;
 
     public static Vector4 Muted => M3.Alpha(M3.Scheme.OnSurfaceVariant, 0.85f);
 
-    /// <summary>The overlay title: an icon in a tonal circle, the title, and an optional muted second line.</summary>
-    public static void Header(FontAwesomeIcon icon, string title, string? subtitle)
+    /// <summary>The overlay title: the plugin's logo, the title, and an optional muted second line.</summary>
+    public static void Header(string title, string? subtitle)
     {
         var s = M3.Scheme;
         var scale = M3.Scale;
@@ -49,8 +48,7 @@ internal static class OverlayWidgets
         var drawList = ImGui.GetWindowDrawList();
         var center = new Vector2(start.X + (iconBox * 0.5f), start.Y + (height * 0.5f));
         var half = new Vector2(iconBox * 0.5f);
-        drawList.AddCircleFilled(center, iconBox * 0.5f, M3.U32(s.PrimaryContainer), 24);
-        M3Draw.IconCentered(drawList, icon, center - half, center + half, s.OnPrimaryContainer);
+        M3Brand.DrawLogo(drawList, center - half, iconBox);
 
         var textY = start.Y + ((height - textHeight) * 0.5f);
         using (ImRaii.PushFont(M3.TitleMedium))
@@ -114,10 +112,10 @@ internal static class OverlayWidgets
     /// <summary>Draws the job's icon at frame height, falling back to its abbreviation.</summary>
     public static void JobIcon(string jobAbbreviation)
     {
-        var texture = GetJobIconTexture(jobAbbreviation);
-        if (texture is not null)
+        // Drawn by the library, as upstream does (27dbf97), once the icon has loaded.
+        if (GetJobIconId(jobAbbreviation) is { } iconId && GetIconTexture(iconId) is not null)
         {
-            ImGui.Image(texture.Handle, new Vector2(ImGui.GetFrameHeight()));
+            M3Widgets.GameIcon(iconId, ImGui.GetFrameHeight());
             return;
         }
 
@@ -265,7 +263,12 @@ internal static class OverlayWidgets
             // Unmapped duty: the only signal we have is the character's current-tier average.
             if (result.BestParse.HasValue)
             {
-                ParseTemplate(Loc.T("Average overall parse {0}%"), result.BestParse.Value);
+                // Upstream's wording and tooltip (bc7bb6e).
+                ParseTemplate(Loc.T("Latest zone average {0}%"), result.BestParse.Value);
+                if (ImGui.IsItemHovered())
+                {
+                    M3Tooltip.Show(Loc.T("FF Logs uses the latest unfrozen zone and its latest partition."));
+                }
             }
             else
             {
@@ -532,14 +535,14 @@ internal static class OverlayWidgets
         ImGui.TextColored(Muted, text);
     }
 
-    private static IDalamudTextureWrap? GetJobIconTexture(string jobAbbreviation)
+    private static uint? GetJobIconId(string jobAbbreviation)
     {
         if (string.IsNullOrWhiteSpace(jobAbbreviation))
         {
             return null;
         }
 
-        return ClassJobIconIds.Value.TryGetValue(jobAbbreviation, out var iconId) ? GetIconTexture(iconId) : null;
+        return ClassJobIconIds.Value.TryGetValue(jobAbbreviation, out var iconId) ? iconId : null;
     }
 
     // Job icon for every ClassJob abbreviation, not just the combat jobs FFLogs knows: Blue Mage, crafters,

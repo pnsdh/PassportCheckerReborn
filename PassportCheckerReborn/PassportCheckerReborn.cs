@@ -33,7 +33,7 @@ public sealed class PassportCheckerReborn : IAsyncDalamudPlugin
     [PluginService] internal static IPartyFinderGui PartyFinderGui { get; private set; } = null!;
     [PluginService] internal static IGameInteropProvider GameInteropProvider { get; private set; } = null!;
 
-    internal const string Version = "7.5.8.1";
+    internal const string Version = "7.5.8.2";
 
     private const string LogoResource = "PassportCheckerReborn.Resources.PCR_Icon.png";
 
@@ -54,6 +54,8 @@ public sealed class PassportCheckerReborn : IAsyncDalamudPlugin
     public Configuration Configuration => Config;
 
     public readonly WindowSystem WindowSystem = new("PassportCheckerReborn");
+    private readonly WindowAppearanceStore windowAppearance = new();
+    private bool windowAppearancePending;
     private MainWindow MainWindow { get; set; } = null!;
     internal PFWindow PFWindow { get; set; } = null!;
     internal PartyListWindow PartyListWindow { get; set; } = null!;
@@ -73,11 +75,13 @@ public sealed class PassportCheckerReborn : IAsyncDalamudPlugin
     {
         Config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         Config.Migrate();
+        Config.WindowOpacities = WindowAppearanceStore.NormalizeOpacities(Config.WindowOpacities);
+        Config.WindowBlurs = WindowAppearanceStore.NormalizeBlurs(Config.WindowBlurs);
         Loc.Language = Configuration.Language;  // early; re-applied after client detection below
 
         // The UI library reads the accent color and the text/element/padding sizes from the configuration,
         // and its own built-in strings go through our translation. Upstream's baseline: controls at 75%.
-        M3.ElementBaseline = 0.75f;
+        M3.ElementBaseline = M3Appearance.StandardElementBaseline;
         M3.Initialize(PluginInterface, Config);
         M3Fork.Localize = Loc.T;
 
@@ -138,7 +142,7 @@ public sealed class PassportCheckerReborn : IAsyncDalamudPlugin
             // Before the windows, so every window this frame draws with the same sizes.
             PluginInterface.UiBuilder.Draw += BeginUiFrame;
             PluginInterface.UiBuilder.Draw += ManageWindowStates;
-            PluginInterface.UiBuilder.Draw += WindowSystem.Draw;
+            PluginInterface.UiBuilder.Draw += DrawWindows;
             PluginInterface.UiBuilder.OpenMainUi += ToggleMainUi;
 
             // The main window IS the settings window, so wire the installer's config (gear) button to it too —
@@ -159,9 +163,15 @@ public sealed class PassportCheckerReborn : IAsyncDalamudPlugin
 
             PluginInterface.UiBuilder.Draw -= BeginUiFrame;
             PluginInterface.UiBuilder.Draw -= ManageWindowStates;
-            PluginInterface.UiBuilder.Draw -= WindowSystem.Draw;
+            PluginInterface.UiBuilder.Draw -= DrawWindows;
             PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
             PluginInterface.UiBuilder.OpenConfigUi -= ToggleMainUi;
+
+            // A window's opacity or blur changed in its last frames is kept.
+            if (windowAppearance.Sync(WindowSystem, Config.WindowOpacities, Config.WindowBlurs) || windowAppearancePending)
+            {
+                Config.Save();
+            }
 
             WindowSystem.RemoveAllWindows();
 
@@ -296,13 +306,30 @@ public sealed class PassportCheckerReborn : IAsyncDalamudPlugin
         return false;
     }
 
-    private bool uiFontsPreloaded;
+    /// <summary>Draws the windows, keeping each window's opacity and blur in the configuration (as upstream).</summary>
+    private void DrawWindows()
+    {
+        if (windowAppearance.Sync(WindowSystem, Config.WindowOpacities, Config.WindowBlurs))
+        {
+            windowAppearancePending = true;
+        }
 
+        WindowSystem.Draw();
+
+        // Saved once the slider is let go, not every frame while it's dragged.
+        if (windowAppearancePending && !ImGui.IsAnyItemActive())
+        {
+            windowAppearancePending = false;
+            Config.Save();
+        }
+    }
+
+    private bool uiFontsPreloaded;
     /// <summary>Runs every frame before the windows: lets the UI library pick up size changes.</summary>
     private void BeginUiFrame()
     {
         // Every M3Window (the settings window and the overlays) draws at this density.
-        M3Window.DefaultDensity = Configuration.UiCompactLayout ? M3Density.Tight : M3Density.Compact;
+        M3Appearance.ApplyDensity();
         M3.BeginFrame();
 
         // Hangul fonts take seconds to build; start them on the first frame so they're ready before a window opens.

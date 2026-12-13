@@ -1,5 +1,6 @@
 using Dalamud.Configuration;
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 namespace PassportCheckerReborn;
@@ -163,6 +164,11 @@ public class Configuration : IPluginConfiguration, IM3Settings
 
     /// <summary>The settings window's sidebar as a narrow strip of icons.</summary>
     public bool UiIconSidebar { get; set; } = false;
+
+    /// <summary>Per-window opacity and background blur, keyed by the window's "###id" (see WindowAppearanceStore).</summary>
+    public Dictionary<string, float> WindowOpacities { get; set; } = [];
+
+    public Dictionary<string, float> WindowBlurs { get; set; } = [];
 
     bool IM3Settings.UiDescriptionTooltips => !UiInlineDescriptions;
 
