@@ -38,7 +38,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
     [PluginService] internal static IGameInteropProvider GameInteropProvider { get; private set; } = null!;
 
     // This build's own version (upstream reads it from the assembly); the release workflow reads the csproj's.
-    internal const string Version = "7.5.9.1";
+    internal const string Version = "7.5.8.3";
 
     private const string CommandName = "/pfchecker";
     private const string AltCommandName = "/pcr";
