@@ -405,6 +405,7 @@ public static class Loc
         ["{0} data already loaded for this listing"] = "이 모집의 {0} 데이터를 이미 불러왔습니다",
         ["Fetching more data…"] = "데이터 더 가져오는 중…",
         ["Player"] = "플레이어",
+        ["Name"] = "이름",
         ["Unresolved Player {0}"] = "미확인 플레이어 {0}",
         ["Private"] = "비공개",
         ["Adventure plate is hidden or unavailable"] = "모험가 카드가 숨겨져 있거나 사용할 수 없습니다",

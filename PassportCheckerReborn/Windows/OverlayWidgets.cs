@@ -173,7 +173,8 @@ internal static partial class OverlayWidgets
     /// </summary>
     public static bool BeginMemberTable(string id, bool hasTomestone, bool hasFFLogs)
     {
-        ReadOnlySpan<string?> columns = [Loc.T("Player"), hasTomestone ? "Tomestone" : null, hasFFLogs ? "FFLogs" : null];
+        // Fork: "Name" (이름) rather than upstream's "Player", which in Korean is the anonymized "Player N" label.
+        ReadOnlySpan<string?> columns = [Loc.T("Name"), hasTomestone ? "Tomestone" : null, hasFFLogs ? "FFLogs" : null];
         if (!ImGui.BeginTable(id, 1 + (hasTomestone ? 1 : 0) + (hasFFLogs ? 1 : 0), TableFlags))
         {
             return false;
