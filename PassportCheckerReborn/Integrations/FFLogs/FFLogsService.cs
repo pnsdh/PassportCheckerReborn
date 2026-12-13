@@ -1,5 +1,6 @@
 using PassportCheckerReborn.Players;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
@@ -27,6 +28,10 @@ public sealed class FFLogsService : IDisposable
     // Keyed by player and duty, not job: the current-job parse is re-derived from BestParseBySpec on a hit.
     private readonly ExpiringCache<(string Name, string World, int EncounterId), EncounterParseResult> encounterCache = new(ResultLifetime);
     private readonly ExpiringCache<(string Name, string World), EncounterParseResult> averageCache = new(ResultLifetime);
+
+    // Fork: encounter lookups still running, by the same key as the cache, so a second overlay asking for the same
+    // player at the same time waits for the first lookup instead of paying for its own.
+    private readonly ConcurrentDictionary<(string Name, string World, int EncounterId), Task<EncounterParseResult>> inFlight = new();
 
     // Latest rate-limit counters, opportunistically captured from every query response (see QueryAsync),
     // so the usage meter reflects real spending without a dedicated request. Held as a single immutable
@@ -121,6 +126,8 @@ public sealed class FFLogsService : IDisposable
 
         // Serve cache hits directly; only the misses (with a resolvable name) hit the API.
         var pending = new List<int>();
+        var waiting = new List<(int Index, Task<EncounterParseResult> Lookup)>();
+        var owned = new Dictionary<int, TaskCompletionSource<EncounterParseResult>>();
         for (var i = 0; i < members.Count; i++)
         {
             if (string.IsNullOrEmpty(members[i].Name))
@@ -128,13 +135,28 @@ public sealed class FFLogsService : IDisposable
                 continue;
             }
 
-            if (encounterCache.TryGet(EncounterKey(members[i], entry), out var cached))
+            var key = EncounterKey(members[i], entry);
+            if (encounterCache.TryGet(key, out var cached))
             {
                 // The cache is keyed by player, not job, so the current-job parse is re-derived for the job
                 // the member is on now (no extra request).
                 cached = WithCurrentJob(cached, members[i].JobAbbreviation);
                 results[i] = cached;
                 onMemberUpdated?.Invoke(i, cached);
+                continue;
+            }
+
+            // Fork: a player another lookup (the other overlay) is already fetching is waited for, not fetched
+            // again, so the same API points aren't spent twice.
+            var lookup = new TaskCompletionSource<EncounterParseResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (inFlight.TryAdd(key, lookup.Task))
+            {
+                owned[i] = lookup;
+                pending.Add(i);
+            }
+            else if (inFlight.TryGetValue(key, out var running))
+            {
+                waiting.Add((i, running));
             }
             else
             {
@@ -142,18 +164,37 @@ public sealed class FFLogsService : IDisposable
             }
         }
 
-        if (pending.Count > 0)
+        try
         {
-            foreach (var (i, result) in await ComputeDutyDataAsync(members, pending, entry, onMemberUpdated))
+            if (pending.Count > 0)
             {
-                results[i] = result;
-
-                // Never cache a failed lookup — leave it out so the next refresh retries.
-                if (!result.LookupFailed)
+                foreach (var (i, result) in await ComputeDutyDataAsync(members, pending, entry, onMemberUpdated))
                 {
-                    encounterCache.Set(EncounterKey(members[i], entry), result);
+                    results[i] = result;
+
+                    // Never cache a failed lookup — leave it out so the next refresh retries.
+                    if (!result.LookupFailed)
+                    {
+                        encounterCache.Set(EncounterKey(members[i], entry), result);
+                    }
                 }
             }
+        }
+        finally
+        {
+            // Hand this lookup's results to anyone waiting on them (a failure if it never produced one).
+            foreach (var (i, lookup) in owned)
+            {
+                lookup.TrySetResult(results.TryGetValue(i, out var result) ? result : EncounterParseResult.Failed);
+                inFlight.TryRemove(KeyValuePair.Create(EncounterKey(members[i], entry), lookup.Task));
+            }
+        }
+
+        foreach (var (i, lookup) in waiting)
+        {
+            var result = WithCurrentJob(await lookup, members[i].JobAbbreviation);
+            results[i] = result;
+            onMemberUpdated?.Invoke(i, result);
         }
 
         return results;
@@ -510,15 +551,19 @@ public sealed class FFLogsService : IDisposable
                     continue;
                 }
 
+                var incomplete = false;
                 for (var p = 0; p < phaseIds.Length; p++)
                 {
                     if (encounters.Contains(phaseIds[p]) && progression.TryGetValue((i, phaseIds[p]), out var prog))
                     {
                         phases[p] = prog;
+                        incomplete |= prog.LookupFailed;
                     }
                 }
 
-                Publish(i, CombinePhases(phases));
+                // A best pull read from incomplete data is shown, but left out of the cache so it's read again.
+                var combined = CombinePhases(phases);
+                Publish(i, incomplete ? combined with { LookupFailed = true } : combined);
             }
         }
 
@@ -882,12 +927,27 @@ public sealed class FFLogsService : IDisposable
                         {
                             var memberName = members[i].Name;
                             var memberServer = FFLogsQuery.GetFFLogsServer(members[i].World)?.Slug;
+                            var unreadable = false;
                             foreach (var encounterId in encountersByMember[i])
                             {
-                                if (BestProgressionPull(reports, memberName, memberServer, $"f{encounterId}") is { } best)
+                                var (best, incomplete) = BestProgressionPull(reports, memberName, memberServer, $"f{encounterId}");
+                                if (best != null)
                                 {
-                                    results[(i, encounterId)] = best;
+                                    // Some reports couldn't be attributed: the best pull found is only the best KNOWN
+                                    // one, so it's marked failed (shown, not cached) and read again next time.
+                                    results[(i, encounterId)] = incomplete ? best with { LookupFailed = true } : best;
                                 }
+                                else if (incomplete)
+                                {
+                                    // Nothing usable, but pulls were there that couldn't be read: retry rather than
+                                    // cache "no progression" (as upstream, bc7bb6e).
+                                    unreadable = true;
+                                }
+                            }
+
+                            if (unreadable)
+                            {
+                                continue;
                             }
                         }
 
@@ -947,18 +1007,28 @@ public sealed class FFLogsService : IDisposable
     /// <summary>
     /// The best no-kill pull on one encounter across a character's recent reports: the lowest-fightPercentage
     /// wipe this character took part in, read from each report's aliased <paramref name="fightsAlias"/> list.
-    /// Null when there is none.
+    /// Null when there is none. <c>Incomplete</c> is set when a report had pulls of the fight that couldn't be
+    /// attributed because its participant data (masterData actors, or a fight's friendlyPlayers) didn't come back.
     /// </summary>
-    private static EncounterParseResult? BestProgressionPull(JsonElement reports, string memberName, string? memberServer, string fightsAlias)
+    private static (EncounterParseResult? Best, bool Incomplete) BestProgressionPull(
+        JsonElement reports, string memberName, string? memberServer, string fightsAlias)
     {
         double? bestFightPct = null;
         double? bestBossPct = null;
         int? bestPhase = null;
+        var incomplete = false;
 
         foreach (var report in reports.EnumerateArray())
         {
-            if (!report.TryGetPath(out var fights, fightsAlias) || fights.ValueKind != JsonValueKind.Array)
+            if (!report.TryGetPath(out var fights, fightsAlias) || fights.ValueKind != JsonValueKind.Array
+                || fights.GetArrayLength() == 0)
             {
+                continue;
+            }
+
+            if (!report.TryGetPath(out var actors, "masterData", "actors") || actors.ValueKind != JsonValueKind.Array)
+            {
+                incomplete = true;
                 continue;
             }
 
@@ -968,6 +1038,12 @@ public sealed class FFLogsService : IDisposable
 
             foreach (var fight in fights.EnumerateArray())
             {
+                if (!fight.TryGetPath(out var friendly, "friendlyPlayers") || friendly.ValueKind != JsonValueKind.Array)
+                {
+                    incomplete = true;
+                    continue;
+                }
+
                 // Skip kills – we only want wipe data for progression. Only count pulls this character actually
                 // participated in (see the query comment).
                 if ((fight.TryGetPath(out var kill, "kill") && kill.ValueKind == JsonValueKind.True)
@@ -986,14 +1062,14 @@ public sealed class FFLogsService : IDisposable
 
         if (!bestFightPct.HasValue)
         {
-            return null;
+            return (null, incomplete);
         }
 
         // Display value: boss HP % in the last phase reached, falling back to the fight %.
-        return new EncounterParseResult(true, true, 0, null, bestBossPct ?? bestFightPct.Value, null)
+        return (new EncounterParseResult(true, true, 0, null, bestBossPct ?? bestFightPct.Value, null)
         {
             ProgLastPhase = bestPhase,
-        };
+        }, incomplete);
     }
 
     /// <summary>

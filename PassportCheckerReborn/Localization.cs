@@ -438,6 +438,7 @@ public static class Loc
         // FFLogs result formats ({0}=kills, {1}/{2}=parse%) — templates so word order localizes.
         ["Cleared {0}X"] = "{0}킬",
         ["{0}% wipe"] = "{0}% 전멸",
+        ["Some FFLogs wipe data was unavailable, so this is the best pull found so far."] = "FFLogs 전멸 기록 일부를 읽지 못해, 지금까지 찾은 것 중 가장 좋은 기록입니다.",
         ["Latest zone average {0}%"] = "최근 존 평균 {0}%",
         ["FF Logs uses the latest unfrozen zone and its latest partition."] = "FFLogs의 가장 최근 진행 중인 존과 그 최신 파티션 기준입니다.",
         // Tomestone cell

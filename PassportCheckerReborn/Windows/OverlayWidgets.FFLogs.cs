@@ -144,6 +144,7 @@ internal static partial class OverlayWidgets
         else if (phase.LowestBossHpPct.HasValue)
         {
             ImGui.TextColored(M3.Scheme.Warning, string.Format(Loc.T("{0}% wipe"), phase.LowestBossHpPct.Value.ToString("F1")));
+            IncompleteProgressionTooltip(phase);
         }
         else
         {
@@ -200,6 +201,19 @@ internal static partial class OverlayWidgets
         var wipe = string.Format(Loc.T("{0}% wipe"), result.LowestBossHpPct.Value.ToString("F1"));
         var text = result.ProgLastPhase is int ph && ph >= 2 ? $"P{ph} {wipe}" : wipe;
         ImGui.TextColored(M3.Scheme.Warning, text);
+        IncompleteProgressionTooltip(result);
+    }
+
+    /// <summary>
+    /// For a best pull read while some of the character's reports couldn't be attributed (as upstream's "Best
+    /// known pull"): says a better pull may be missing; the next lookup reads it again.
+    /// </summary>
+    private static void IncompleteProgressionTooltip(EncounterParseResult result)
+    {
+        if (result.LookupFailed && ImGui.IsItemHovered())
+        {
+            M3Tooltip.Show(Loc.T("Some FFLogs wipe data was unavailable, so this is the best pull found so far."));
+        }
     }
 
     /// <summary>A muted "Not on FFLogs" marker, distinct from "No logs", explaining what it can mean.</summary>

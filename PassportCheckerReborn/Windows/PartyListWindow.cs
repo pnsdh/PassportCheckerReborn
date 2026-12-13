@@ -40,6 +40,10 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
     private int lookupSerial;
     private LookupContext? lookupContext;
 
+    // Fork: the duty (display label) the current results were looked up for, so the header names that duty even
+    // after the selection or the browsed Party Finder listing moves on. Null while there are no results.
+    private string? resultsDutyLabel;
+
     // Duty picker for encounter-specific lookups: display labels (localised) and their internal English keys.
     private string[] dutyNames = [];
     private string[] dutyKeys = [];
@@ -143,8 +147,8 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
             return;
         }
 
-        // The selected duty by its display label (localised), not its internal English key.
-        var dutyName = selectedDutyIndex > 0 ? dutyNames[selectedDutyIndex] : plugin.PartyFinderManager.CurrentDutyName;
+        // The duty the results are for; before any lookup, the one a lookup would use now.
+        var dutyName = resultsDutyLabel ?? CurrentDutyLabel;
         if (OverlayWidgets.PartyHeader(string.IsNullOrWhiteSpace(dutyName) ? null : dutyName,
                 Loc.T("Hide the party list overlay. Turn it back on in settings or with /pcrparty.")))
         {
@@ -188,8 +192,67 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
                 LookUpFFLogs();
             }
         }
+        else if (HasFailedLookups(cfg, out var tomestoneFailed, out var fflogsFailed))
+        {
+            // Fork: automatic mode has no buttons, so a lookup that failed would otherwise stay failed until the
+            // party or the duty changes. Offer the failed service's button to look the party up again.
+            ImGui.Dummy(new Vector2(0f, M3.Space1));
+            if (tomestoneFailed && OverlayWidgets.TomestoneLookupButton(cfg, tomestoneLoading).Draw("##ts_retry"))
+            {
+                LookUpTomestone();
+            }
+
+            if (tomestoneFailed && fflogsFailed)
+            {
+                ImGui.SameLine(0f, M3.Space2);
+            }
+
+            if (fflogsFailed && OverlayWidgets.FFLogsLookupButton(cfg, fflogsLoading).Draw("##ff_retry"))
+            {
+                LookUpFFLogs();
+            }
+        }
 
         lastWindowSize = ImGui.GetWindowSize();
+    }
+
+    // The duty picker's selection by its display label (localised), otherwise the browsed listing's duty.
+    private string? CurrentDutyLabel
+        => selectedDutyIndex > 0 && selectedDutyIndex < dutyNames.Length
+            ? dutyNames[selectedDutyIndex]
+            : plugin.PartyFinderManager.CurrentDutyName;
+
+    /// <summary>Whether a finished lookup left a member failed, per service that is still enabled.</summary>
+    private bool HasFailedLookups(Configuration cfg, out bool tomestone, out bool fflogs)
+    {
+        tomestone = false;
+        fflogs = false;
+
+        if (!tomestoneLoading && cfg.EnableTomestoneIntegration && cfg.HasTomestoneKey())
+        {
+            foreach (var result in tomestoneResults.Values)
+            {
+                if (result is { LookupFailed: true })
+                {
+                    tomestone = true;
+                    break;
+                }
+            }
+        }
+
+        if (!fflogsLoading && cfg.EnableFFLogsIntegrationOverlay && cfg.HasFFLogsCredentials())
+        {
+            foreach (var result in fflogsResults.Values)
+            {
+                if (result is { LookupFailed: true })
+                {
+                    fflogs = true;
+                    break;
+                }
+            }
+        }
+
+        return tomestone || fflogs;
     }
 
     private void DrawMemberTable(Configuration cfg)

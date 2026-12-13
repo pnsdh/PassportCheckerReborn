@@ -45,8 +45,8 @@ public class Configuration : IPluginConfiguration, IM3Settings
 
     public Vector4 UiAccentColor { get; set; } = DefaultAccentColor;
 
-    /// <summary>Text size as a multiple of Dalamud's default font size; one of the Appearance page's fixed steps.</summary>
-    public float UiTextScale { get; set; } = 1.1f;
+    /// <summary>Text size as a multiple of Dalamud's default font size (0.75–2, as upstream).</summary>
+    public float UiTextScale { get; set; } = 1f;
     public float UiElementScale { get; set; } = 1f;
     public float UiPaddingScale { get; set; } = 1f;
     public float UiMotionScale { get; set; } = 1f;

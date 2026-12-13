@@ -56,8 +56,8 @@ public partial class SettingsWindow
         using (M3Card.Begin("fflogs_client", "API client", FontAwesomeIcon.Key,
                    subtitle: "Create a client on FFLogs, then paste its ID and secret here."))
         {
-            _ = M3Widgets.RowText("Client ID###fflogs_client_id", ref fflogsClientIdInput, Loc.T("Paste your client ID"), maxLength: 128);
-            _ = M3Widgets.RowText("Client secret###fflogs_client_secret", ref fflogsClientSecretInput, Loc.T("Paste your client secret"),
+            _ = M3Widgets.RowText("Client ID###fflogs_client_id", ref fflogsClientIdInput, "Paste your client ID", maxLength: 128);
+            _ = M3Widgets.RowText("Client secret###fflogs_client_secret", ref fflogsClientSecretInput, "Paste your client secret",
                 maxLength: 128, password: true);
 
             var testing = fflogsTestInProgress;

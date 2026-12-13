@@ -101,6 +101,7 @@ public partial class PartyListWindow
         tomestoneResults = [];
         fflogsLoading = false;
         tomestoneLoading = false;
+        resultsDutyLabel = null;
 
         if (auto && members.Count > 0)
         {
@@ -122,6 +123,7 @@ public partial class PartyListWindow
         var (dutyId, dutyName) = FFLogsDuty;
         fflogsResults = [];
         fflogsLoading = true;
+        resultsDutyLabel = CurrentDutyLabel;
         _ = LookUpFFLogsAsync(members, dutyId, dutyName, lookupSerial);
     }
 
@@ -130,6 +132,7 @@ public partial class PartyListWindow
     {
         tomestoneResults = [];
         tomestoneLoading = true;
+        resultsDutyLabel = CurrentDutyLabel;
         _ = LookUpTomestoneAsync(members, TomestoneDutyName, lookupSerial);
     }
 
@@ -171,6 +174,12 @@ public partial class PartyListWindow
             Plugin.Log.Warning(ex, "[PartyListWindow] FFLogs batch lookup failed.");
         }
 
+        // Fork: a member left without a result failed, so it shows as such and can be looked up again.
+        for (var i = 0; i < party.Count; i++)
+        {
+            results.TryAdd(i, EncounterParseResult.Failed);
+        }
+
         await Plugin.Framework.RunOnFrameworkThread(() =>
         {
             if (serial == lookupSerial)
@@ -205,6 +214,12 @@ public partial class PartyListWindow
         catch (Exception ex)
         {
             Plugin.Log.Warning(ex, "[PartyListWindow] Tomestone batch lookup failed.");
+
+            // Fork: the whole lookup failed, so every member shows as failed and can be looked up again.
+            for (var i = 0; i < party.Count; i++)
+            {
+                results[i] = new TomestoneCharacterInfo { LookupFailed = true };
+            }
         }
 
         await Plugin.Framework.RunOnFrameworkThread(() =>

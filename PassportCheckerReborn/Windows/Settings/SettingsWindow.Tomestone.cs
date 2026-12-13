@@ -35,7 +35,7 @@ public partial class SettingsWindow
         using (M3Card.Begin("tomestone_key", "API access", FontAwesomeIcon.Key,
                    subtitle: "Your Tomestone.gg access token, sent with each lookup."))
         {
-            _ = M3Widgets.RowText("API key###tomestone_api_key", ref tomestoneApiKeyInput, Loc.T("Paste your access token"), password: true);
+            _ = M3Widgets.RowText("API key###tomestone_api_key", ref tomestoneApiKeyInput, "Paste your access token", password: true);
 
             BeginActionRow();
             if (M3Widgets.Button("##tomestone_save", "Save", M3ButtonStyle.Filled, FontAwesomeIcon.Save))
