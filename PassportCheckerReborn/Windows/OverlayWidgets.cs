@@ -10,25 +10,19 @@ using System.Numerics;
 
 namespace PassportCheckerReborn.Windows;
 
-/// <summary>
-/// Material-styled pieces shared by the member info and party list overlays. Every cell lines its
-/// text up with the frame height, so rows read evenly next to job icons and badges.
-/// </summary>
 internal static partial class OverlayWidgets
 {
     private const ImGuiTableFlags TableFlags =
         ImGuiTableFlags.BordersInnerH |
         ImGuiTableFlags.SizingFixedFit;
 
-    public static Vector4 Muted => M3.Alpha(M3.Scheme.OnSurfaceVariant, 0.85f);
+    private static Vector4 Muted => M3.Scheme.OnSurfaceVariant;
 
-    /// <summary>The overlay title: the plugin's logo, the title, and an optional muted second line.</summary>
     public static void Header(string title, string? subtitle)
     {
         var s = M3.Scheme;
         var scale = M3.Scale;
         var start = ImGui.GetCursorScreenPos();
-        // Grows with the text size.
         var iconBox = M3.FitText(28f, 5f);
         var lineGap = 1f * scale;
 
@@ -53,16 +47,15 @@ internal static partial class OverlayWidgets
         var textY = start.Y + ((height - textHeight) * 0.5f);
         using (ImRaii.PushFont(M3.TitleMedium))
         {
-            drawList.AddText(new Vector2(textX, textY), M3.U32(s.OnSurface), title);
+            drawList.AddText(new Vector2(textX, textY), M3.TextU32(s.OnSurface), title);
         }
 
         if (subtitleSize.Y > 0f)
         {
-            drawList.AddText(new Vector2(textX, textY + titleSize.Y + lineGap), M3.U32(Muted), subtitle);
+            drawList.AddText(new Vector2(textX, textY + titleSize.Y + lineGap), M3.TextU32(Muted), subtitle);
         }
     }
 
-    /// <summary>A muted icon and message, for when there is nothing to list.</summary>
     public static void EmptyState(FontAwesomeIcon icon, string message, string? detail = null)
     {
         LeadingIcon(icon);
@@ -71,7 +64,7 @@ internal static partial class OverlayWidgets
 
         if (!string.IsNullOrEmpty(detail))
         {
-            using var color = ImRaii.PushColor(ImGuiCol.Text, Muted);
+            using var color = ImRaii.PushColor(ImGuiCol.Text, M3.TextColor(Muted));
             ImGui.TextUnformatted(detail);
         }
     }
@@ -80,7 +73,7 @@ internal static partial class OverlayWidgets
     public static void StatusLine(FontAwesomeIcon icon, string message)
     {
         LeadingIcon(icon);
-        ImGui.TextColored(Muted, message);
+        ImGui.TextColored(M3.TextColor(Muted), message);
     }
 
     /// <summary>
@@ -102,19 +95,17 @@ internal static partial class OverlayWidgets
         return clicked;
     }
 
-    /// <summary>The "Duty" label and picker. Returns true when the selection changed.</summary>
     public static bool DutySelector(string id, ref int dutyIndex, IReadOnlyList<string> duties)
     {
         var label = Loc.T("Duty");
         var origin = ImGui.GetCursorScreenPos();
         var labelSize = ImGui.CalcTextSize(label);
         var labelY = origin.Y + ((M3Widgets.ComboHeight - labelSize.Y) * 0.5f);
-        ImGui.GetWindowDrawList().AddText(new Vector2(origin.X, labelY), M3.U32(Muted), label);
+        ImGui.GetWindowDrawList().AddText(new Vector2(origin.X, labelY), M3.TextU32(Muted), label);
         ImGui.SetCursorScreenPos(origin + new Vector2(labelSize.X + M3.Space2, 0f));
         return M3Widgets.Combo(id, ref dutyIndex, duties, 320f * M3.Scale);
     }
 
-    /// <summary>One service's batch lookup button: its label, icon, whether it can be clicked, and its tooltip.</summary>
     public readonly record struct LookupButton(string Label, FontAwesomeIcon Icon, bool Enabled, string Tooltip)
     {
         public bool Draw(string id, float? width = null, bool transitioning = false)
@@ -128,24 +119,23 @@ internal static partial class OverlayWidgets
     /// and disabled.
     /// </summary>
     public static LookupButton TomestoneLookupButton(Configuration cfg, bool loading, bool loaded = false) =>
-        CreateLookupButton("Tomestone", cfg.HasTomestoneKey(), Loc.T("Tomestone API Key Needed"), loading, loaded,
+        CreateLookupButton("Tomestone", cfg.Tomestone.HasKey, Loc.T("Tomestone API Key Needed"), loading, loaded,
             Loc.T("Add your Tomestone API key in Settings → Tomestone."));
 
     /// <summary>The FFLogs lookup button; see <see cref="TomestoneLookupButton"/>.</summary>
     public static LookupButton FFLogsLookupButton(Configuration cfg, bool loading, bool loaded = false) =>
-        CreateLookupButton("FFLogs", cfg.HasFFLogsCredentials(), Loc.T("FFLogs API Key Needed"), loading, loaded,
+        CreateLookupButton("FFLogs", cfg.FFLogs.HasCredentials, Loc.T("FFLogs API Key Needed"), loading, loaded,
             Loc.T("Add your FFLogs API client in Settings → FFLogs."));
 
-    /// <summary>A button per enabled service, side by side. Returns which one was clicked.</summary>
     public static (bool Tomestone, bool FFLogs) LookupButtons(Configuration cfg, bool tomestoneLoading = false, bool fflogsLoading = false)
     {
-        var tomestone = cfg.EnableTomestoneIntegration && TomestoneLookupButton(cfg, tomestoneLoading).Draw("##ts_all");
-        if (cfg.EnableTomestoneIntegration && cfg.EnableFFLogsIntegrationOverlay)
+        var tomestone = cfg.Tomestone.Enabled && TomestoneLookupButton(cfg, tomestoneLoading).Draw("##ts_all");
+        if (cfg.Tomestone.Enabled && cfg.FFLogs.Enabled)
         {
             ImGui.SameLine(0f, M3.Space2);
         }
 
-        var fflogs = cfg.EnableFFLogsIntegrationOverlay && FFLogsLookupButton(cfg, fflogsLoading).Draw("##ff_all");
+        var fflogs = cfg.FFLogs.Enabled && FFLogsLookupButton(cfg, fflogsLoading).Draw("##ff_all");
         return (tomestone, fflogs);
     }
 
@@ -167,10 +157,6 @@ internal static partial class OverlayWidgets
         ImGui.SetCursorScreenPos(new Vector2(start.X + iconSize.X + M3.Space2, start.Y));
     }
 
-    /// <summary>
-    /// Begins the member table (Player, then Tomestone and FFLogs when shown) and draws its header row in the
-    /// Material data-table style: small, uppercase, muted. End it with <c>ImGui.EndTable</c> when this returns true.
-    /// </summary>
     public static bool BeginMemberTable(string id, bool hasTomestone, bool hasFFLogs)
     {
         // Fork: "Name" (이름) rather than upstream's "Player", which in Korean is the anonymized "Player N" label.
@@ -191,7 +177,7 @@ internal static partial class OverlayWidgets
         ImGui.TableNextRow();
         ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.GetColorU32(ImGuiCol.TableHeaderBg));
         using var font = ImRaii.PushFont(M3.LabelSmall);
-        using var color = ImRaii.PushColor(ImGuiCol.Text, Muted);
+        using var color = ImRaii.PushColor(ImGuiCol.Text, M3.TextColor(Muted));
         foreach (var column in columns)
         {
             if (column != null)
@@ -204,10 +190,8 @@ internal static partial class OverlayWidgets
         return true;
     }
 
-    /// <summary>Draws the job's icon at frame height, falling back to its abbreviation.</summary>
     public static void JobIcon(string jobAbbreviation)
     {
-        // Drawn by the library, as upstream does (27dbf97), once the icon has loaded.
         if (Jobs.GetIconId(jobAbbreviation) is { } iconId && GetIconTexture(iconId) is not null)
         {
             M3Widgets.GameIcon(iconId, ImGui.GetFrameHeight());
@@ -215,7 +199,7 @@ internal static partial class OverlayWidgets
         }
 
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(M3.Scheme.Tertiary, string.IsNullOrWhiteSpace(jobAbbreviation) ? "?" : jobAbbreviation);
+        ImGui.TextColored(M3.TextColor(M3.Scheme.Tertiary), string.IsNullOrWhiteSpace(jobAbbreviation) ? "?" : jobAbbreviation);
     }
 
     /// <summary>
@@ -228,7 +212,7 @@ internal static partial class OverlayWidgets
     {
         var tone = color ?? M3.Scheme.OnSurface;
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(tone, text);
+        ImGui.TextColored(M3.TextColor(tone), text);
 
         var url = FFLogsQuery.GetCharacterPageUrl(member.Name, member.World);
         if (url is null)
@@ -281,9 +265,9 @@ internal static partial class OverlayWidgets
         ImGui.GetWindowDrawList().AddImage(texture.Handle, min, min + new Vector2(lineHeight));
     }
 
-    private static void MutedText(string text)
+    public static void MutedText(string text)
     {
-        ImGui.TextColored(Muted, text);
+        ImGui.TextColored(M3.TextColor(Muted), text);
     }
 
     private static IDalamudTextureWrap? GetIconTexture(uint iconId)

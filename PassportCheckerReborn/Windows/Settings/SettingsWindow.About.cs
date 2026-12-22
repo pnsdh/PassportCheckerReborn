@@ -24,14 +24,14 @@ public partial class SettingsWindow
         using (M3Card.Begin("about_hero", null, style: M3CardStyle.Elevated))
         {
             using (ImRaii.PushFont(M3.TitleLarge))
-            using (ImRaii.PushColor(ImGuiCol.Text, s.Primary))
+            using (ImRaii.PushColor(ImGuiCol.Text, M3.TextColor(s.Primary)))
             {
                 ImGui.TextWrapped("Passport Checker Reborn (Custom)");
             }
 
             ImGui.Dummy(new Vector2(0f, M3.Space1));
 
-            using (ImRaii.PushColor(ImGuiCol.Text, M3.Alpha(s.OnSurfaceVariant, 0.95f)))
+            using (ImRaii.PushColor(ImGuiCol.Text, M3.TextColor(s.OnSurfaceVariant)))
             {
                 ImGui.TextWrapped(Loc.T(
                     "An open-source alternative to the PFFinder plugin. It shows a member info overlay beside " +
@@ -75,19 +75,20 @@ public partial class SettingsWindow
         {
             CommandRow("/pcr", "Opens or closes this window. /pfchecker does the same.");
             CommandRow("/pcrparty", "Shows or hides the party list overlay.");
+            CommandRow("/pcr cfg", "Lists, reads, changes or resets settings from chat.");
         }
 
         // What the overlays' badges and coloured text mean. Drawn here directly, so translated here.
         using (M3Card.Begin("about_markers", "Overlay markers", FontAwesomeIcon.Tags))
         {
-            BadgeRow(Loc.T("Known player"), Configuration.KnownPlayerHighlightColor,
+            BadgeRow(Loc.T("Known player"), Configuration.KnownPlayers.HighlightColor,
                 Loc.T("Friend, free company or linkshell member (the whole row is tinted)"), asText: true);
             BadgeRow("PT", s.Info, Loc.T("Name recovered from the PlayerTrack database"));
             BadgeRow("BL", s.Error, Loc.T("On your in-game blacklist"));
             BadgeRow(Loc.T("Private"), s.OnSurfaceVariant, Loc.T("Adventure plate is hidden"));
             BadgeRow(Loc.T("Lookup failed"), s.Error, Loc.T("FFLogs request failed — refresh to retry"), asText: true);
-            BadgeRow(Loc.T("Not on FFLogs"), OverlayWidgets.Muted, Loc.T("FFLogs has no character with this name on this server"), asText: true);
-            BadgeRow(Loc.T("Logs hidden"), OverlayWidgets.Muted, Loc.T("The character's FFLogs rankings are private"), asText: true);
+            BadgeRow(Loc.T("Not on FFLogs"), s.OnSurfaceVariant, Loc.T("FFLogs has no character with this name on this server"), asText: true);
+            BadgeRow(Loc.T("Logs hidden"), s.OnSurfaceVariant, Loc.T("The character's FFLogs rankings are private"), asText: true);
         }
 
         using (M3Card.Begin("about_caches", "Caches", FontAwesomeIcon.Database))

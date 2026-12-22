@@ -7,11 +7,6 @@ namespace PassportCheckerReborn.Windows;
 
 internal static partial class OverlayWidgets
 {
-    /// <summary>
-    /// Renders the FFLogs cell for a member — the single source of truth shared by both overlays. Handles
-    /// lookup failure, the unmapped zone-average fallback, multi-phase (P1/P2), single clears, progression,
-    /// and no-logs. The caller is responsible for the "still loading" and private-slot cases.
-    /// </summary>
     public static void FFLogsCell(EncounterParseResult? result, PartyMemberInfo member)
     {
         ImGui.AlignTextToFramePadding();
@@ -40,7 +35,6 @@ internal static partial class OverlayWidgets
 
         if (!result.IsEncounterSpecific)
         {
-            // Unmapped duty: the only signal we have is the character's current-tier average.
             if (result.BestParse.HasValue)
             {
                 // Upstream's wording and tooltip (bc7bb6e).
@@ -134,16 +128,16 @@ internal static partial class OverlayWidgets
 
         if (phase.TotalKills > 0)
         {
-            ImGui.TextColored(M3.Scheme.Success, string.Format(Loc.T("Cleared {0}X"), phase.TotalKills));
+            ImGui.TextColored(M3.TextColor(M3.Scheme.Success), string.Format(Loc.T("Cleared {0}X"), phase.TotalKills));
             if (phase.BestParse.HasValue)
             {
                 ImGui.SameLine();
-                ImGui.TextColored(ParseColor(phase.BestParse.Value), $"{phase.BestParse.Value:F1}%");
+                ImGui.TextColored(M3.TextColor(ParseColor(phase.BestParse.Value)), $"{phase.BestParse.Value:F1}%");
             }
         }
         else if (phase.LowestBossHpPct.HasValue)
         {
-            ImGui.TextColored(M3.Scheme.Warning, string.Format(Loc.T("{0}% wipe"), phase.LowestBossHpPct.Value.ToString("F1")));
+            ImGui.TextColored(M3.TextColor(M3.Scheme.Warning), string.Format(Loc.T("{0}% wipe"), phase.LowestBossHpPct.Value.ToString("F1")));
             IncompleteProgressionTooltip(phase);
         }
         else
@@ -162,16 +156,16 @@ internal static partial class OverlayWidgets
         if (result.CurrentJobBestParse.HasValue)
         {
             // "46킬 · [current job icon] 1%" — the icon makes clear the % is for the job they're bringing.
-            ImGui.TextColored(s.Success, clearedText + " ·");
+            ImGui.TextColored(M3.TextColor(s.Success), clearedText + " ·");
             ImGui.SameLine();
             JobIconInline(member.JobAbbreviation, Jobs.GetIconIdForFFLogsSpec(spec));
             ImGui.SameLine();
-            ImGui.TextColored(ParseColor(result.CurrentJobBestParse.Value), $"{result.CurrentJobBestParse.Value:F1}%");
+            ImGui.TextColored(M3.TextColor(ParseColor(result.CurrentJobBestParse.Value)), $"{result.CurrentJobBestParse.Value:F1}%");
         }
         else if (spec is not null)
         {
             // Combat job that cleared but has no ranked parse for this fight: clear + [icon] -%.
-            ImGui.TextColored(s.Success, clearedText + " ·");
+            ImGui.TextColored(M3.TextColor(s.Success), clearedText + " ·");
             ImGui.SameLine();
             JobIconInline(member.JobAbbreviation, Jobs.GetIconIdForFFLogsSpec(spec));
             ImGui.SameLine();
@@ -181,7 +175,7 @@ internal static partial class OverlayWidgets
         {
             // Non-combat job (crafter/gatherer): no combat parse to show — just the clear, plus the best
             // parse on a real job (via BestParseOnDifferentJob below).
-            ImGui.TextColored(s.Success, clearedText);
+            ImGui.TextColored(M3.TextColor(s.Success), clearedText);
         }
 
         BestParseOnDifferentJob(result, member);
@@ -200,7 +194,7 @@ internal static partial class OverlayWidgets
 
         var wipe = string.Format(Loc.T("{0}% wipe"), result.LowestBossHpPct.Value.ToString("F1"));
         var text = result.ProgLastPhase is int ph && ph >= 2 ? $"P{ph} {wipe}" : wipe;
-        ImGui.TextColored(M3.Scheme.Warning, text);
+        ImGui.TextColored(M3.TextColor(M3.Scheme.Warning), text);
         IncompleteProgressionTooltip(result);
     }
 
@@ -239,7 +233,7 @@ internal static partial class OverlayWidgets
     /// <summary>A "Lookup failed" marker (distinct from muted "No logs") with a retry hint tooltip.</summary>
     private static void LookupFailed()
     {
-        ImGui.TextColored(M3.Scheme.Error, Loc.T("Lookup failed"));
+        ImGui.TextColored(M3.TextColor(M3.Scheme.Error), Loc.T("Lookup failed"));
         if (ImGui.IsItemHovered())
         {
             M3Tooltip.Show(Loc.T("FFLogs lookup failed (network or rate limit) — refresh to retry."));
@@ -258,13 +252,13 @@ internal static partial class OverlayWidgets
 
         if (placeholder < 0)
         {
-            ImGui.TextColored(ParseColor(pct), string.Format(template, pctText));
+            ImGui.TextColored(M3.TextColor(ParseColor(pct)), string.Format(template, pctText));
             return;
         }
 
         MutedText(template[..placeholder]);
         ImGui.SameLine(0f, 0f);
-        ImGui.TextColored(ParseColor(pct), pctText + template[(placeholder + 3)..]);
+        ImGui.TextColored(M3.TextColor(ParseColor(pct)), pctText + template[(placeholder + 3)..]);
     }
 
     /// <summary>
@@ -293,7 +287,7 @@ internal static partial class OverlayWidgets
         ImGui.SameLine();
         JobIconInline(result.BestParseJobAbbreviation, result.BestParseJobIconId);
         ImGui.SameLine();
-        ImGui.TextColored(ParseColor(result.BestParse.Value), $"{result.BestParse.Value:F1}%");
+        ImGui.TextColored(M3.TextColor(ParseColor(result.BestParse.Value)), $"{result.BestParse.Value:F1}%");
     }
 
     /// <summary>A text-sized job icon on the current line, or a "[ABBR]" text fallback. Caller handles SameLine.</summary>
@@ -306,7 +300,7 @@ internal static partial class OverlayWidgets
         }
         else
         {
-            ImGui.TextColored(M3.Scheme.Tertiary, $"[{jobAbbreviation}]");
+            ImGui.TextColored(M3.TextColor(M3.Scheme.Tertiary), $"[{jobAbbreviation}]");
         }
     }
 }

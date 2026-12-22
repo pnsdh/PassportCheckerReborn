@@ -1,0 +1,8 @@
+<Project>
+  <!-- Fork: in place of upstream's RebornMaterial package, the pnsdh fork (Hangul fonts, translatable strings) as a git
+       submodule. Kept out of the csproj, so upstream's package bumps there merge cleanly. -->
+  <ItemGroup>
+    <PackageReference Remove="RebornMaterial" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\lib\RebornMaterial\RebornMaterial\RebornMaterial.csproj" />
+  </ItemGroup>
+</Project>

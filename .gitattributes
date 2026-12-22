@@ -1,0 +1,3 @@
+# Fork: our lock file has the RebornMaterial submodule in place of the package; a build updates it after a merge.
+# Needs once per clone: git config merge.ours.driver true
+PassportCheckerReborn/packages.lock.json merge=ours

@@ -134,17 +134,12 @@ public partial class MemberInfoWindow
         }
     }
 
-    /// <summary>
-    /// Uses an encounter-specific batch when the duty is mapped, else a general zone-parse fallback. Renders
-    /// progressively via the per-member callback.
-    /// </summary>
     private async Task LookUpFFLogsAsync(
         List<PartyMemberInfo> members, uint dutyId, string dutyName, ConcurrentDictionary<MemberKey, EncounterParseResult?> cache)
     {
         var service = plugin.FFLogsService;
         if (!FFLogsEncounters.GetEncounterIdsForDuty(dutyId, dutyName).HasValue)
         {
-            // Fallback: batched general zone parse in one request.
             foreach (var (index, result) in await service.GetOverallParsesAsync(members))
             {
                 cache[KeyOf(members[index])] = result;

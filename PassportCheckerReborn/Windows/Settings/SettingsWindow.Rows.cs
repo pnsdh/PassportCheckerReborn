@@ -7,10 +7,6 @@ namespace PassportCheckerReborn.Windows;
 
 public partial class SettingsWindow
 {
-    private const string Unavailable = "Not available on this game version; it needs a plugin update.";
-
-    private static Vector4 Muted => M3.Alpha(M3.Scheme.OnSurfaceVariant, 0.9f);
-
     private static float RowInset => M3Style.Spacing(12f, 8f);
 
     private static void TextRow(string label, string? supporting)
@@ -32,17 +28,17 @@ public partial class SettingsWindow
 
     private static void StepRow(int number, string text)
     {
-        TextRow($"{number}.  {text}", null);
+        TextRow($"{number}.  {Loc.T(text)}", null);
     }
 
     private static bool StepRow(int number, string text, string id, string action, FontAwesomeIcon icon)
     {
-        return M3Widgets.RowButton($"{number}.  {text}###{id}", action, icon: icon);
+        return M3Widgets.RowButton($"{number}.  {Loc.T(text)}###{id}", action, icon: icon);
     }
 
     private static void CopyStepRow(int number, string text, string id, string value)
     {
-        _ = M3Widgets.RowCopy($"{number}.  {text}###{id}", value);
+        _ = M3Widgets.RowCopy($"{number}.  {Loc.T(text)}###{id}", value);
     }
 
     private static void BeginActionRow()
@@ -60,13 +56,8 @@ public partial class SettingsWindow
             new Vector2(start.X, start.Y + ((ImGui.GetTextLineHeight() - iconSize.Y) * 0.5f)), color);
 
         ImGui.SetCursorScreenPos(new Vector2(start.X + iconSize.X + M3.Space2, start.Y));
-        using var textColor = ImRaii.PushColor(ImGuiCol.Text, color);
-        ImGui.TextWrapped(message);
-    }
-
-    private static string WhenAvailable(string supporting, bool unavailable)
-    {
-        return unavailable ? Unavailable : supporting;
+        using var textColor = ImRaii.PushColor(ImGuiCol.Text, M3.TextColor(color));
+        ImGui.TextWrapped(Loc.T(message));
     }
 
     private static void OpenUrl(string url)

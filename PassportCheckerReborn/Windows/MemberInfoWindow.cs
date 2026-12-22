@@ -11,12 +11,6 @@ using System.Numerics;
 
 namespace PassportCheckerReborn.Windows;
 
-/// <summary>
-/// The member-info overlay that appears alongside the Party Finder detail pane.
-/// It lists all current party-finder members (fetched via
-/// <see cref="PartyFinderManager"/>) and, via two shared buttons below the
-/// player list, performs batch Tomestone / FFLogs lookups for every member at once.
-/// </summary>
 public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info##PFCheckerOverlay",
            ImGuiWindowFlags.NoTitleBar |
                ImGuiWindowFlags.NoResize |
@@ -25,8 +19,6 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
                ImGuiWindowFlags.AlwaysAutoResize)
 {
     private const float AddonGap = 10f;
-
-    // How long the "Resolving player names" button takes to cross-fade into the lookup buttons.
     private const double LookupRevealDuration = 0.22;
 
     private readonly Plugin plugin = plugin;
@@ -51,23 +43,17 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
 
     // Cached size of this overlay window from the previous frame, used for clamping in PreDraw
     private Vector2 lastWindowSize = new(300f, 200f);
-
-    // The lookup buttons' cross-fade: whether last frame drew the resolving button, when the fade started, and
-    // its progress (0..1, 1 = done).
     private bool drewResolvingButton;
     private double? lookupRevealStart;
     private float lookupReveal = 1f;
 
-    // M3Window pushes the theme (at M3Window.DefaultDensity) around this.
     protected override unsafe void PreDrawThemed()
     {
-        // An overlay pinned or made click-through can't be undone from here, so neither is offered (as upstream).
         AllowPinning = false;
         AllowClickthrough = false;
         IsPinned = false;
         IsClickthrough = false;
 
-        // Beside the PF detail pane (LookingForGroupDetail). Without it the window isn't positioned.
         var addonPtr = Plugin.GameGui.GetAddonByName("LookingForGroupDetail", 1);
         if (addonPtr.IsNull)
         {
@@ -82,15 +68,13 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
 
         UpdateLookupReveal();
 
-        // Clamped to the screen using the previous frame's size.
         var viewport = ImGui.GetMainViewport();
         var screenLeft = viewport.Pos.X;
         var screenRight = viewport.Pos.X + viewport.Size.X;
         var top = viewport.Pos.Y + addon->Y;
 
-        if (Plugin.Configuration.ShowOverlayOnLeftSide)
+        if (Plugin.Configuration.Overlays.OnLeftSide)
         {
-            // Anchored by its top-right corner, so the window grows leftward and never covers the pane.
             var right = MathF.Min(MathF.Max(screenLeft + addon->X - AddonGap, screenLeft + lastWindowSize.X), screenRight);
             ImGui.SetNextWindowPos(new Vector2(right, top), ImGuiCond.Always, new Vector2(1f, 0f));
             Position = null;
@@ -123,8 +107,7 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
             tomestoneInfoCache = new();
         }
 
-        // Hidden only when the duty is positively known (by id or name) not to be high-end.
-        if (cfg.OnlyShowOverlayForHighEndDuties
+        if (cfg.Overlays.HighEndOnly
             && !partyFinder.IsHighEndDuty
             && (dutyId > 0 || !string.IsNullOrEmpty(dutyName)))
         {
@@ -145,8 +128,8 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
         }
 
         // A service's column appears once at least one member has a result from it.
-        var tomestoneReady = cfg.EnableTomestoneIntegration && cfg.HasTomestoneKey();
-        var fflogsReady = cfg.EnableFFLogsIntegrationOverlay && cfg.HasFFLogsCredentials();
+        var tomestoneReady = cfg.Tomestone.Enabled && cfg.Tomestone.HasKey;
+        var fflogsReady = cfg.FFLogs.Enabled && cfg.FFLogs.HasCredentials;
         var hasTomestone = tomestoneReady && HasMemberResults(members, tomestoneInfoCache);
         var hasFFLogs = fflogsReady && HasMemberResults(members, fflogsEncounterCache);
 
@@ -165,7 +148,7 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
         // Auto-fetch FFLogs once names are resolved (option). Only members with NO cached entry yet — so a
         // failed lookup (which leaves a LookupFailed entry) isn't auto-retried in a loop, and a member who
         // joins the listing later is picked up automatically without wiping everyone else.
-        if (cfg.AutoFetchFFLogsWhenResolved && fflogsReady && !fflogsBatchInProgress && !isResolving)
+        if (cfg.FFLogs.AutoFetch && fflogsReady && !fflogsBatchInProgress && !isResolving)
         {
             var toFetch = FfMembersToFetch(members, includeFailed: false);
             if (toFetch.Count > 0)
@@ -176,7 +159,7 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
         }
 
         // ── Shared Tomestone / FFLogs buttons below all rows ────────────────
-        if (cfg.EnableTomestoneIntegration || cfg.EnableFFLogsIntegrationOverlay)
+        if (cfg.Tomestone.Enabled || cfg.FFLogs.Enabled)
         {
             ImGui.Dummy(new Vector2(0f, M3.Space1));
             DrawLookupButtons(members, cfg, isResolving);
@@ -214,17 +197,13 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
         return false;
     }
 
-    /// <summary>
-    /// Advances the cross-fade from the "Resolving player names" button to the lookup buttons. It starts on the
-    /// first frame after names finish resolving; while it runs the window keeps its width.
-    /// </summary>
     private void UpdateLookupReveal()
     {
         var partyFinder = plugin.PartyFinderManager;
         var cfg = Plugin.Configuration;
         var now = ImGui.GetTime();
         if (partyFinder.HasPendingMembers
-            || partyFinder.CurrentMembers.Count == 0 || (!cfg.EnableTomestoneIntegration && !cfg.EnableFFLogsIntegrationOverlay))
+            || partyFinder.CurrentMembers.Count == 0 || (!cfg.Tomestone.Enabled && !cfg.FFLogs.Enabled))
         {
             lookupRevealStart = null;
         }
@@ -252,10 +231,10 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
     {
         var resolvingLabel = Loc.T("Resolving player names");
         const FontAwesomeIcon resolvingIcon = FontAwesomeIcon.HourglassHalf;
-        var showTomestone = cfg.EnableTomestoneIntegration;
-        var showFFLogs = cfg.EnableFFLogsIntegrationOverlay;
-        var tsToFetch = showTomestone && cfg.HasTomestoneKey() ? TsMembersToFetch(members) : [];
-        var ffToFetch = showFFLogs && cfg.HasFFLogsCredentials() ? FfMembersToFetch(members, includeFailed: true) : [];
+        var showTomestone = cfg.Tomestone.Enabled;
+        var showFFLogs = cfg.FFLogs.Enabled;
+        var tsToFetch = showTomestone && cfg.Tomestone.HasKey ? TsMembersToFetch(members) : [];
+        var ffToFetch = showFFLogs && cfg.FFLogs.HasCredentials ? FfMembersToFetch(members, includeFailed: true) : [];
         var tomestone = OverlayWidgets.TomestoneLookupButton(cfg, tomestoneBatchInProgress, loaded: tsToFetch.Count == 0);
         var fflogs = OverlayWidgets.FFLogsLookupButton(cfg, fflogsBatchInProgress, loaded: ffToFetch.Count == 0);
         var tomestoneWidth = showTomestone ? M3Widgets.ButtonWidth(tomestone.Icon, tomestone.Label) : 0f;
@@ -312,16 +291,15 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
         // Friends, free company and linkshell members: tinted row and name. Matched by ContentId, so it works
         // for private (hidden-plate) members too.
         var known = plugin.KnownPlayerService.GetSources(member.ContentId);
-        Vector4? knownColor = known != KnownPlayerSource.None ? cfg.KnownPlayerHighlightColor : null;
+        Vector4? knownColor = known != KnownPlayerSource.None ? cfg.KnownPlayers.HighlightColor : null;
         if (knownColor is { } tint)
         {
             ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.ColorConvertFloat4ToU32(tint with { W = 0.18f }));
         }
 
-        // ── Column 0: Job icon + player name + badges ─────────────────────
         ImGui.TableSetColumnIndex(0);
 
-        if (cfg.ShowPartyJobIcons && !string.IsNullOrWhiteSpace(member.JobAbbreviation))
+        if (cfg.Overlays.ShowJobIcons && !string.IsNullOrWhiteSpace(member.JobAbbreviation))
         {
             OverlayWidgets.JobIcon(member.JobAbbreviation);
             ImGui.SameLine();
@@ -335,7 +313,7 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
         switch (member.NameState)
         {
             case MemberNameState.Private:
-                NameText(anonymousName, knownColor ?? OverlayWidgets.Muted, known);
+                NameText(anonymousName, knownColor ?? M3.Scheme.OnSurfaceVariant, known);
                 ImGui.SameLine();
                 M3Badge.Draw(Loc.T("Private"), M3.Scheme.OnSurfaceVariant, Loc.T("Adventure plate is hidden or unavailable"));
                 break;
@@ -349,9 +327,8 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
                 break;
 
             default:
-                // Links to their FFLogs page; hovering shows the name's provenance and a click hint.
                 OverlayWidgets.PlayerLink(
-                    cfg.ShowResolvedPlayerNames ? $"{member.Name}@{member.World}" : anonymousName,
+                    cfg.Overlays.ShowResolvedNames ? $"{member.Name}@{member.World}" : anonymousName,
                     member, knownColor, isLink => DrawNameProvenanceTooltip(member, showClickHint: isLink));
                 break;
         }
@@ -373,7 +350,6 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
             }
         }
 
-        // ── Column 1: Tomestone data ──────────────────────────────────────
         if (hasTomestone)
         {
             ImGui.TableNextColumn();
@@ -387,7 +363,6 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
             }
         }
 
-        // ── Column 2: FFLogs data ─────────────────────────────────────────
         if (hasFFLogs)
         {
             ImGui.TableNextColumn();
@@ -405,7 +380,7 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
     /// <summary>A name that isn't a link, with the known-player sources on hover.</summary>
     private static void NameText(string text, Vector4? color, KnownPlayerSource known)
     {
-        ImGui.TextColored(color ?? M3.Scheme.OnSurface, text);
+        ImGui.TextColored(M3.TextColor(color ?? M3.Scheme.OnSurface), text);
         if (known != KnownPlayerSource.None && ImGui.IsItemHovered())
         {
             M3Tooltip.Show(KnownSourcesText(known));
@@ -416,6 +391,6 @@ public partial class MemberInfoWindow(Plugin plugin) : M3Window("PF Member Info#
     private static void PrivateCell()
     {
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(OverlayWidgets.Muted, "-");
+        OverlayWidgets.MutedText("-");
     }
 }

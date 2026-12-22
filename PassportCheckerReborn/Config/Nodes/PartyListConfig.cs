@@ -1,0 +1,32 @@
+namespace PassportCheckerReborn.Config;
+
+[ConfigNode(Node)]
+public sealed class PartyListConfig
+{
+    public const string Node = "partylist";
+
+    [LegacyKey("ShowPartyListOverlay")]
+    [Setting("Show party list overlay", "Shows lookups for your current party. You can also toggle it with /pcrparty.")]
+    public bool Show { get; set; }
+
+    [LegacyKey("PartyListOverlayPosition")]
+    [DependsOn(nameof(Show))]
+    [Setting("Position", "Where the overlay sits relative to the party list. Unbound lets you drag it anywhere.")]
+    public PartyListOverlayPosition Position { get; set; } = PartyListOverlayPosition.Left;
+
+    // Fork: off is upstream's behaviour (look up only when a button is clicked).
+    [LegacyKey("PartyListAutoLookup")]
+    [DependsOn(nameof(Show))]
+    [Setting("Look up automatically", "Looks the party up whenever it or the selected duty changes. Turn it off to look up only with the buttons under the duty picker.")]
+    public bool AutoLookup { get; set; } = true;
+
+    [LegacyKey("HidePartyListInDuty")]
+    [DependsOn(nameof(Show))]
+    [Setting("Hide in duties", "Hides the party list overlay while you're in a duty.")]
+    public bool HideInDuty { get; set; } = true;
+
+    [LegacyKey("HidePartyListInCombat")]
+    [DependsOn(nameof(Show))]
+    [Setting("Hide in combat", "Hides the party list overlay while you're in combat.")]
+    public bool HideInCombat { get; set; } = true;
+}

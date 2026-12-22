@@ -313,12 +313,6 @@ public sealed class FFLogsService : IDisposable
             DateTime.UtcNow);
     }
 
-    /// <summary>
-    /// Batched <c>zoneRankings</c> lookup for the given member indices in a single request: each member's best
-    /// (or median) performance average, <see cref="EncounterParseResult.NotFound"/> for a character FFLogs
-    /// doesn't have, and <see cref="EncounterParseResult.Failed"/> (not cached) for a request failure or a
-    /// transient error. Answers are cached per character, so cached members don't hit the API.
-    /// </summary>
     private async Task<Dictionary<int, EncounterParseResult>> GetZoneAveragesAsync(IReadOnlyList<PartyMemberInfo> members, IEnumerable<int> indices)
     {
         var results = new Dictionary<int, EncounterParseResult>();

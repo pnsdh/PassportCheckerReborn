@@ -22,7 +22,7 @@ public partial class SettingsWindow
         var origin = row.ControlPosition;
 
         ImGui.SetCursorScreenPos(origin + new Vector2(0f, (controlSize.Y - countSize.Y) * 0.5f));
-        using (ImRaii.PushColor(ImGuiCol.Text, s.OnSurfaceVariant))
+        using (ImRaii.PushColor(ImGuiCol.Text, M3.TextColor(s.OnSurfaceVariant)))
         {
             ImGui.TextUnformatted(countText);
         }
@@ -47,7 +47,7 @@ public partial class SettingsWindow
             M3Severity.Error => FontAwesomeIcon.TimesCircle,
             _ => FontAwesomeIcon.MinusCircle,
         };
-        var color = severity == M3Severity.Neutral ? Muted : M3.Severity(severity);
+        var color = severity == M3Severity.Neutral ? M3.Scheme.OnSurfaceVariant : M3.Severity(severity);
         var row = M3SettingRow.Begin(label, supporting, Vector2.Zero, labelColor: color, leadingIcon: icon);
         M3SettingRow.End(row);
     }
@@ -59,7 +59,7 @@ public partial class SettingsWindow
         if (asText)
         {
             ImGui.AlignTextToFramePadding();
-            ImGui.TextColored(accent, badge);
+            ImGui.TextColored(M3.TextColor(accent), badge);
         }
         else
         {

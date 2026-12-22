@@ -3,9 +3,6 @@ using System.Collections.Generic;
 
 namespace PassportCheckerReborn.Integrations.FFLogs;
 
-/// <summary>
-/// The FFLogs duty → encounter mapping (keyed by the game's ContentFinderCondition DutyId) and its lookups.
-/// </summary>
 internal static class FFLogsEncounters
 {
     private const int DifficultyNormal = 100;

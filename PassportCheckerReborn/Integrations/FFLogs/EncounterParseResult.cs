@@ -13,18 +13,7 @@ public record EncounterParseResult(
     public static readonly EncounterParseResult NoLogs = new(false, true, 0, null, null, null);
     public static readonly EncounterParseResult NotFound = NoLogs with { CharacterNotFound = true };
     public static readonly EncounterParseResult Failed = NoLogs with { LookupFailed = true };
-
-    /// <summary>
-    /// True when FFLogs has no character with this name on this server (never uploaded, or renamed /
-    /// transferred since). Unlike <see cref="LookupFailed"/> this is a real answer, so it is cached.
-    /// </summary>
     public bool CharacterNotFound { get; init; }
-
-    /// <summary>
-    /// True when the lookup request itself failed (network error, rate limit, bad response) rather than the
-    /// player genuinely having no logs. Lets the UI show "lookup failed" instead of a misleading "No logs".
-    /// Failure results are never cached, so the next refresh retries.
-    /// </summary>
     public bool LookupFailed { get; init; }
     public bool Phase1LookupFailed { get; init; }
     public bool Phase2LookupFailed { get; init; }

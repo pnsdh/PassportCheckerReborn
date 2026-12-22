@@ -1,13 +1,29 @@
+using PassportCheckerReborn.Config;
 using System.Numerics;
 
 namespace PassportCheckerReborn.Windows;
 
 public partial class SettingsWindow
 {
+    // In the order of PlayerTrackResolutionPriority.
+    private static readonly M3Segment[] PrioritySegments =
+    [
+        new("Adventure Plate first (freshest)", FontAwesomeIcon.IdCard),
+        new("PlayerTrack first (fastest)", FontAwesomeIcon.Bolt),
+    ];
+
+    private M3SettingsPage BuildPlayerTrackPage()
+    {
+        var priority = ConfigSchema.Get<PlayerTrackResolutionPriority>(PlayerTrackConfig.Node, nameof(PlayerTrackConfig.Priority));
+        return new M3SettingsPage("playertrack", "PlayerTrack", FontAwesomeIcon.AddressBook, "Resolve hidden names from PlayerTrack",
+            new M3SettingsGroup("resolution", "Name resolution", FontAwesomeIcon.UserCheck, null,
+                Nested(Toggle(ConfigSchema.Get<bool>(PlayerTrackConfig.Node, nameof(PlayerTrackConfig.Enabled))),
+                    Entry(priority, () => DrawPlayerTrackPriority(priority))),
+                new M3SettingsEntry("PT tag", DrawPlayerTrackNote)));
+    }
+
     private void DrawPlayerTrackPage()
     {
-        var cfg = Configuration;
-        var s = M3.Scheme;
         var svc = plugin.PlayerTrackService;
         var (installed, loaded) = svc.GetPluginStatus();
         var dbExists = svc.DatabaseExists;
@@ -36,43 +52,23 @@ public partial class SettingsWindow
                 dbExists ? svc.DatabasePath : null, dbExists ? M3Severity.Success : M3Severity.Error);
         }
 
-        using (M3Card.Begin("playertrack_resolution", "Name resolution", FontAwesomeIcon.UserCheck))
-        {
-            var enabled = cfg.EnablePlayerTrackIntegration;
-            if (M3Widgets.RowSwitch("Enable PlayerTrack name resolution", ref enabled,
-                    "Reads PlayerTrack's database (read-only) to resolve otherwise-unknown party member names."))
-            {
-                cfg.EnablePlayerTrackIntegration = enabled;
-                cfg.Save();
-            }
+        playerTrackPage.Draw();
+    }
 
-            if (cfg.EnablePlayerTrackIntegration)
-            {
-                using var group = M3SubGroup.Begin();
+    private void DrawPlayerTrackPriority(ConfigSetting<PlayerTrackResolutionPriority> priority)
+    {
+        SettingRows.Segmented(priority, PrioritySegments, Loc.T(Configuration.PlayerTrack.Priority == PlayerTrackResolutionPriority.CharaCardFirst
+            ? "Tries the live adventure plate first (most up-to-date name). " +
+              "If the plate is hidden or the lookup fails, falls back to PlayerTrack."
+            : "Uses PlayerTrack's stored name first (instant, no network request, works for hidden plates). " +
+              "Only queries the adventure plate when PlayerTrack has no record. " +
+              "Note: PlayerTrack data can be stale if the player has since renamed or transferred worlds."));
+    }
 
-                // Segment labels aren't translated by the library, so they're built per frame in the UI language.
-                M3Segment[] priorities =
-                [
-                    new(Loc.T("Adventure Plate first (freshest)"), FontAwesomeIcon.IdCard),
-                    new(Loc.T("PlayerTrack first (fastest)"), FontAwesomeIcon.Bolt),
-                ];
-                var supporting = cfg.PlayerTrackPriority == PlayerTrackResolutionPriority.CharaCardFirst
-                    ? "Tries the live adventure plate first (most up-to-date name). " +
-                      "If the plate is hidden or the lookup fails, falls back to PlayerTrack."
-                    : "Uses PlayerTrack's stored name first (instant, no network request, works for hidden plates). " +
-                      "Only queries the adventure plate when PlayerTrack has no record. " +
-                      "Note: PlayerTrack data can be stale if the player has since renamed or transferred worlds.";
-                var picked = (int)cfg.PlayerTrackPriority;
-                if (M3Widgets.RowSegmented("Resolution priority###pt_priority", ref picked, priorities, supporting))
-                {
-                    cfg.PlayerTrackPriority = (PlayerTrackResolutionPriority)picked;
-                    cfg.Save();
-                }
-            }
-
-            StatusLine(FontAwesomeIcon.InfoCircle, Loc.T(
-                "Names resolved via PlayerTrack are marked with a PT tag in the overlay. Hover a member's " +
-                "name (or the tag) to see the name's source, how old the cached data is, and any previous names."), Muted);
-        }
+    private static void DrawPlayerTrackNote()
+    {
+        StatusLine(FontAwesomeIcon.InfoCircle,
+            "Names resolved via PlayerTrack are marked with a PT tag in the overlay. Hover a member's " +
+            "name (or the tag) to see the name's source, how old the cached data is, and any previous names.", M3.Scheme.OnSurfaceVariant);
     }
 }

@@ -4,9 +4,6 @@ using ClassJob = Lumina.Excel.Sheets.ClassJob;
 
 namespace PassportCheckerReborn.Players;
 
-/// <summary>
-/// Job lookups: the game icon for any ClassJob abbreviation, and the FFXIV job ↔ FFLogs spec mapping.
-/// </summary>
 internal static class Jobs
 {
     // Job icon for every ClassJob abbreviation, not just the combat jobs FFLogs knows: Blue Mage, crafters,
@@ -76,10 +73,6 @@ internal static class Jobs
         ["BlackMage"] = 62125, ["Summoner"] = 62127, ["RedMage"] = 62135, ["Pictomancer"] = 62142,
     };
 
-    /// <summary>
-    /// Resolves a player's current FFXIV job abbreviation to the FFLogs spec name.
-    /// Returns <c>null</c> if the abbreviation is unknown.
-    /// </summary>
     public static string? GetFFLogsSpec(string jobAbbreviation)
     {
         if (string.IsNullOrWhiteSpace(jobAbbreviation))
@@ -90,10 +83,6 @@ internal static class Jobs
         return JobAbbrevToSpec.GetValueOrDefault(jobAbbreviation!);
     }
 
-    /// <summary>
-    /// Resolves an FFLogs spec name to the FFXIV job abbreviation.
-    /// Returns <c>null</c> if the spec is unknown.
-    /// </summary>
     public static string? FromFFLogsSpec(string? spec)
     {
         if (string.IsNullOrWhiteSpace(spec))

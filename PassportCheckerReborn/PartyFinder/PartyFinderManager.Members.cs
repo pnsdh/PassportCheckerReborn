@@ -156,7 +156,7 @@ public sealed partial class PartyFinderManager
                 currentMembers.AddRange(members);
             }
 
-            var reverify = plugin.CharaCards.IsAvailable && Plugin.Configuration.EnableStaleNameReverification
+            var reverify = plugin.CharaCards.IsAvailable && Plugin.Configuration.Names.Reverify
                 && AnyMemberNeedsReverify(members);
             if (hasPending || reverify)
             {
@@ -210,7 +210,7 @@ public sealed partial class PartyFinderManager
                     resolvedAny |= await TryResolveAsync(ResolveFromCharaCardAsync, contentId, ct);
                 }
 
-                if (Plugin.Configuration.EnableStaleNameReverification)
+                if (Plugin.Configuration.Names.Reverify)
                 {
                     foreach (var contentId in MemberIdsIn(MemberNameState.Resolved))
                     {

@@ -47,6 +47,24 @@ public static class Loc
             : english;
     }
 
+    /// <summary>
+    /// <see cref="T"/> for text with values in it: <c>F($"Saved as {name}.")</c> looks up <c>"Saved as {0}."</c>, so
+    /// upstream's interpolated text only needs the call around it. Values that have a translation are translated too.
+    /// </summary>
+    public static string F(FormattableString text)
+    {
+        var values = text.GetArguments();
+        for (var i = 0; i < values.Length; i++)
+        {
+            if (values[i] is string value)
+            {
+                values[i] = T(value);
+            }
+        }
+
+        return string.Format(T(text.Format), values);
+    }
+
     private static readonly Dictionary<string, string> Korean = new(StringComparer.Ordinal)
     {
         // ── Language ─────────────────────────────────────────────────────────
@@ -107,8 +125,6 @@ public static class Loc
         ["Reset blur"] = "흐림 초기화",
         ["Columns"] = "열",
         ["Show all columns"] = "모든 열 표시",
-        ["Pick any colour"] = "원하는 색 고르기",
-        ["Your own colour. Click to change it."] = "직접 고른 색입니다. 눌러서 바꿀 수 있습니다.",
 
         // ── General page ─────────────────────────────────────────────────────
         ["Listing details"] = "모집 상세",
@@ -141,7 +157,6 @@ public static class Loc
         ["Reloads the Party Finder list on a timer while you're browsing it."]
             = "파티 찾기 목록을 보는 동안 일정 간격으로 다시 불러옵니다.",
         ["Refresh interval"] = "새로 고침 간격",
-        [" s"] = "초",
         ["Right-click a name to view their recruitment"] = "이름 우클릭으로 모집 정보 보기",
         ["Adds View Recruitment to a player's context menu, which opens their Party Finder listing."]
             = "플레이어 우클릭 메뉴에 '모집 정보 보기'를 추가합니다. 누르면 그 플레이어의 파티 찾기 모집을 엽니다.",
@@ -193,9 +208,7 @@ public static class Loc
         ["When a cached name is older than the threshold below, quietly re-checks it against the player's adventure plate. Throttled by the cooldown so the same stale name isn't re-checked constantly; detected renames are recorded in the name history."]
             = "캐시된 이름이 아래 기준보다 오래되면 플레이어의 모험가 카드로 조용히 다시 확인합니다. 쿨다운으로 제한되어 같은 이름을 계속 재확인하지 않으며, 감지된 닉네임 변경은 이름 기록에 남습니다.",
         ["Stale after"] = "오래됨 기준",
-        [" days"] = "일",
         ["Retry cooldown"] = "재시도 쿨다운",
-        [" h"] = "시간",
         ["Re-check hidden (Private) players every"] = "비공개 플레이어 재확인 주기",
         ["How often to re-attempt an adventure-plate lookup for players whose plate is hidden. Higher = fewer wasted requests, but slower to notice if they make their plate public."]
             = "카드가 숨겨진 플레이어에게 카드 조회를 다시 시도하는 주기입니다. 값이 클수록 헛된 요청은 줄지만, 상대가 카드를 공개해도 알아채는 데 더 오래 걸립니다.",
@@ -205,7 +218,6 @@ public static class Loc
         ["FFLogs and Tomestone data for your current party, next to the party list. Includes a duty picker for encounter-specific lookups."]
             = "현재 파티원의 FFLogs·Tomestone 데이터를 파티 목록 옆에 표시합니다. 특정 임무 기록을 조회할 수 있는 임무 선택 목록이 포함됩니다.",
         ["Show party list overlay"] = "파티 목록 오버레이 표시",
-        ["You can also toggle it with /pcrparty."] = "/pcrparty 명령어로도 켜고 끌 수 있습니다.",
         ["Position"] = "위치",
         ["Where the overlay sits relative to the party list. Unbound lets you drag it anywhere."]
             = "파티 목록 기준 오버레이 위치입니다. 자유 배치를 고르면 원하는 곳으로 옮길 수 있습니다.",
@@ -216,10 +228,10 @@ public static class Loc
         ["Hide in combat"] = "전투 중 숨기기",
         ["Preview"] = "미리 보기",
         ["Sample players and lookup results."] = "예시 플레이어와 조회 결과로 오버레이를 미리 봅니다.",
-        ["Preview Member Info Overlay"] = "멤버 정보 오버레이 미리 보기",
-        ["Preview Party List Overlay"] = "파티 목록 오버레이 미리 보기",
-        ["Turn on the Member Info Overlay to preview it."] = "멤버 정보 오버레이를 켜야 미리 볼 수 있습니다.",
-        ["Turn on the Party List Overlay and at least one integration to preview it."]
+        ["Preview member info overlay"] = "멤버 정보 오버레이 미리 보기",
+        ["Preview party list overlay"] = "파티 목록 오버레이 미리 보기",
+        ["Turn on the member info overlay to preview it."] = "멤버 정보 오버레이를 켜야 미리 볼 수 있습니다.",
+        ["Turn on the party list overlay and at least one integration to preview it."]
             = "파티 목록 오버레이와 연동을 하나 이상 켜야 미리 볼 수 있습니다.",
         ["Example Player"] = "예시 플레이어",
         ["Sample Player"] = "샘플 플레이어",
@@ -267,7 +279,6 @@ public static class Loc
         ["Adds a Tomestone column with prog points and clears. In the member info overlay, click Tomestone to look up the listing's duty."]
             = "진행도와 클리어 기록을 보여주는 Tomestone 열을 추가합니다. 멤버 정보 오버레이에서 Tomestone 조회를 누르면 해당 모집의 임무를 조회합니다.",
         ["API access"] = "API 접근",
-        ["Your Tomestone.gg access token, sent with each lookup."] = "조회할 때마다 함께 보내는 Tomestone.gg 액세스 토큰입니다.",
         ["API key"] = "API 키",
         ["Paste your access token"] = "액세스 토큰 붙여넣기",
         ["API key saved."] = "API 키가 저장되었습니다.",
@@ -466,6 +477,46 @@ public static class Loc
         // ── Chat ─────────────────────────────────────────────────────────────
         ["Party List Overlay shown"] = "파티 목록 오버레이 표시됨",
         ["Party List Overlay hidden"] = "파티 목록 오버레이 숨김",
+
+        // ── Setting rows, stored settings (Config/) ──────────────────────────
+        ["%.0f s"] = "%.0f초",
+        ["%.0f h"] = "%.0f시간",
+        ["%.0f days"] = "%.0f일",
+        ["You set this value. Click to reset it to the default ({0})."] = "직접 바꾼 값입니다. 누르면 기본값으로 되돌립니다.",
+        ["{0} reset to its default."] = "'{0}' 설정을 기본값으로 되돌렸습니다.",
+        ["Turn on \"{0}\" to change this."] = "바꾸려면 먼저 '{0}' 설정을 켜세요.",
+        ["Set by {0}. Changing it here keeps your value."] = "{0}에서 임시로 바꾼 값입니다. 여기서 바꾸면 바꾼 값이 유지됩니다.",
+        ["Sizes reset to their defaults."] = "크기를 기본값으로 되돌렸습니다.",
+        ["Language used throughout the plugin's windows and overlays."] = "플러그인의 창과 오버레이에 쓰는 언어입니다.",
+        ["The ID of the API client you created on FFLogs."] = "FFLogs에서 만든 API 클라이언트의 ID입니다.",
+        ["The secret FFLogs showed you when you created the client."] = "클라이언트를 만들 때 FFLogs가 보여 준 시크릿입니다.",
+        ["Your Tomestone.gg access token."] = "Tomestone.gg 액세스 토큰입니다.",
+        ["Sent with each lookup."] = "조회할 때마다 함께 보냅니다.",
+        ["The tint used for known players' rows."] = "아는 플레이어의 줄에 입히는 색입니다.",
+        ["Opens the overlay beside a listing's details."] = "모집 상세 창 옆에 오버레이를 표시합니다.",
+        ["How many seconds to wait between refreshes."] = "다음 새로 고침까지 기다리는 시간입니다.",
+        ["Shows lookups for your current party. You can also toggle it with /pcrparty."] = "현재 파티의 조회 결과를 표시합니다. /pcrparty 명령어로도 켜고 끌 수 있습니다.",
+        ["Hides the party list overlay while you're in a duty."] = "임무 중에는 파티 목록 오버레이를 숨깁니다.",
+        ["Hides the party list overlay while you're in combat."] = "전투 중에는 파티 목록 오버레이를 숨깁니다.",
+        ["Open Passport Checker Reborn menu. Add cfg to read or change settings."] = "Passport Checker Reborn 메뉴를 엽니다. 뒤에 cfg를 붙이면 채팅으로 설정을 보거나 바꿉니다.",
+        ["Lists, reads, changes or resets settings from chat."] = "채팅으로 설정을 보고, 바꾸고, 초기화합니다.",
+        ["Passport Checker Reborn settings"] = "Passport Checker Reborn 설정",
+        ["Some settings need your attention."] = "확인이 필요한 설정이 있습니다.",
+        ["saved player names"] = "저장된 플레이어 이름",
+        ["saved blacklist"] = "저장된 차단 목록",
+        ["{0} could not be saved. See /xllog for details."] = "{0} 파일을 저장하지 못했습니다. 자세한 내용은 /xllog에서 볼 수 있습니다.",
+        ["An older version of the plugin replaced your settings. The ones this version saved last were restored, and the older file was kept as {0}."] = "이전 버전의 플러그인이 설정을 덮어써서, 이 버전에서 마지막으로 저장한 설정으로 되돌렸습니다. 덮어쓴 파일은 {0}에 남겨 두었습니다.",
+        ["Your settings were restored from {0}."] = "{0}에서 설정을 되살렸습니다.",
+        ["The settings file could not be read and was kept as {0}."] = "설정 파일을 읽지 못했습니다. 파일은 {0}에 남겨 두었습니다.",
+        ["No readable settings were found, so every setting is back to its default."] = "읽을 수 있는 설정이 없어서 모두 기본값으로 시작합니다.",
+        ["Your old settings could not be backed up, so changes won't be saved this session."] = "이전 설정을 백업하지 못해서, 이번에는 바꾼 설정을 저장하지 않습니다.",
+        ["Your settings come from a newer version of the plugin, so changes won't be saved this session."] = "더 새로운 버전에서 저장한 설정이라, 이번에는 바꾼 설정을 저장하지 않습니다.",
+        ["The {0} settings could not be read and are back to their defaults. The file was kept as {1}."] = "{0} 설정을 읽지 못해 기본값으로 되돌렸습니다. 파일은 {1}에 남겨 두었습니다.",
+        ["The {0} settings come from a newer version of the plugin and won't be saved this session."] = "{0} 설정은 더 새로운 버전에서 저장한 것이라, 이번에는 저장하지 않습니다.",
+        ["An older version of the plugin replaced the {0}. They were restored, and the older file was kept as {1}."] = "이전 버전의 플러그인이 {0}을 덮어써서 되돌렸습니다. 덮어쓴 파일은 {1}에 남겨 두었습니다.",
+        ["The {0} come from a newer version of the plugin and won't be saved this session."] = "{0}은 더 새로운 버전에서 저장한 것이라, 이번에는 저장하지 않습니다.",
+        ["The {0} were restored from {1}."] = "{1}에서 {0}을 되살렸습니다.",
+        ["The {0} could not be read. The file was kept as {1}."] = "{0}을 읽지 못했습니다. 파일은 {1}에 남겨 두었습니다.",
     };
 
     private static readonly Dictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> KoreanByLabel

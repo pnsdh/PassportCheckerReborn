@@ -24,7 +24,7 @@ public partial class MemberInfoWindow
 
         if (known != KnownPlayerSource.None)
         {
-            ImGui.TextColored(Plugin.Configuration.KnownPlayerHighlightColor, KnownSourcesText(known));
+            ImGui.TextColored(M3.TextColor(Plugin.Configuration.KnownPlayers.HighlightColor), KnownSourcesText(known));
             if (entry is not null || showClickHint)
             {
                 ImGui.Separator();
@@ -38,9 +38,9 @@ public partial class MemberInfoWindow
             if (entry.LastSeen != DateTime.MinValue)
             {
                 ImGui.TextUnformatted($"{Loc.T("Data age")}: {FormatAge(DateTime.UtcNow - entry.LastSeen)} ({entry.LastSeen.ToLocalTime():yyyy-MM-dd HH:mm})");
-                if (DateTime.UtcNow - entry.LastSeen >= TimeSpan.FromDays(Math.Max(1, Plugin.Configuration.StaleNameThresholdDays)))
+                if (DateTime.UtcNow - entry.LastSeen >= TimeSpan.FromDays(Math.Max(1, Plugin.Configuration.Names.StaleDays)))
                 {
-                    ImGui.TextColored(OverlayWidgets.Muted, Loc.T("This name is old and may be out of date."));
+                    OverlayWidgets.MutedText(Loc.T("This name is old and may be out of date."));
                 }
             }
 
@@ -66,7 +66,7 @@ public partial class MemberInfoWindow
                 ImGui.Separator();
             }
 
-            ImGui.TextColored(OverlayWidgets.Muted, Loc.T("Click to open FFLogs page"));
+            OverlayWidgets.MutedText(Loc.T("Click to open FFLogs page"));
         }
 
         ImGui.EndTooltip();

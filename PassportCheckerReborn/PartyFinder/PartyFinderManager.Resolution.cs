@@ -17,17 +17,17 @@ public sealed partial class PartyFinderManager
 
     /// <summary>
     /// ContentId → last time the adventure plate was found hidden. Session-scoped, so a restart re-checks once;
-    /// the cooldown length is <see cref="Configuration.PrivatePlayerReverifyCooldownHours"/>.
+    /// the cooldown length is <see cref="Configuration.Names.PrivateRetryHours"/>.
     /// </summary>
     private readonly ConcurrentDictionary<ulong, DateTime> lastHiddenPlateAttempt = new();
 
     /// <summary>A cached name older than this is re-checked against the adventure plate (configurable).</summary>
-    private static TimeSpan StaleNameThreshold => TimeSpan.FromDays(Math.Max(1, Plugin.Configuration.StaleNameThresholdDays));
+    private static TimeSpan StaleNameThreshold => TimeSpan.FromDays(Math.Max(1, Plugin.Configuration.Names.StaleDays));
 
     /// <summary>Minimum time between re-checks of the same stale name, success or failure (configurable).</summary>
-    private static TimeSpan ReverifyCooldown => TimeSpan.FromHours(Math.Max(1, Plugin.Configuration.ReverifyCooldownHours));
+    private static TimeSpan ReverifyCooldown => TimeSpan.FromHours(Math.Max(1, Plugin.Configuration.Names.RetryHours));
 
-    private bool PlayerTrackUsable => Plugin.Configuration.EnablePlayerTrackIntegration && plugin.PlayerTrackService?.IsUsable == true;
+    private bool PlayerTrackUsable => Plugin.Configuration.PlayerTrack.Enabled && plugin.PlayerTrackService?.IsUsable == true;
 
     private bool CanResolveNames()
     {
@@ -36,7 +36,7 @@ public sealed partial class PartyFinderManager
 
     private bool IsRecentlyHiddenPlate(ulong contentId)
     {
-        var cooldown = TimeSpan.FromHours(Math.Max(1, Plugin.Configuration.PrivatePlayerReverifyCooldownHours));
+        var cooldown = TimeSpan.FromHours(Math.Max(1, Plugin.Configuration.Names.PrivateRetryHours));
         return lastHiddenPlateAttempt.TryGetValue(contentId, out var last) && DateTime.UtcNow - last < cooldown;
     }
 
@@ -60,7 +60,7 @@ public sealed partial class PartyFinderManager
     /// </summary>
     private async Task ResolveFromPlayerTrackFirstAsync(CancellationToken ct)
     {
-        var playerTrackFirst = Plugin.Configuration.PlayerTrackPriority == PlayerTrackResolutionPriority.PlayerTrackFirst;
+        var playerTrackFirst = Plugin.Configuration.PlayerTrack.Priority == PlayerTrackResolutionPriority.PlayerTrackFirst;
         if (!PlayerTrackUsable || (!playerTrackFirst && plugin.CharaCards.IsAvailable))
         {
             return;
@@ -83,7 +83,7 @@ public sealed partial class PartyFinderManager
     private bool TryApplyPlayerTrackFallback(PartyMemberInfo member)
     {
         return PlayerTrackUsable
-            && Plugin.Configuration.PlayerTrackPriority == PlayerTrackResolutionPriority.CharaCardFirst
+            && Plugin.Configuration.PlayerTrack.Priority == PlayerTrackResolutionPriority.CharaCardFirst
             && TryApplyPlayerTrack(member);
     }
 

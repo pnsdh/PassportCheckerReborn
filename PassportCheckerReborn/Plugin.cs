@@ -1,11 +1,10 @@
-using Dalamud.Game;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
-using Lumina.Excel.Sheets;
+using PassportCheckerReborn.Config;
 using PassportCheckerReborn.Integrations.FFLogs;
 using PassportCheckerReborn.Integrations.PlayerTrack;
 using PassportCheckerReborn.Integrations.Tomestone;
@@ -13,12 +12,13 @@ using PassportCheckerReborn.PartyFinder;
 using PassportCheckerReborn.Players;
 using PassportCheckerReborn.Tweaks;
 using PassportCheckerReborn.Windows;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace PassportCheckerReborn;
 
-public sealed class Plugin : IAsyncDalamudPlugin
+public sealed partial class Plugin : IAsyncDalamudPlugin
 {
     [PluginService] internal static IDalamudPluginInterface PluginInterface { get; private set; } = null!;
     [PluginService] internal static ITextureProvider TextureProvider { get; private set; } = null!;
@@ -36,9 +36,9 @@ public sealed class Plugin : IAsyncDalamudPlugin
     [PluginService] internal static ICondition Condition { get; private set; } = null!;
     [PluginService] internal static IPartyFinderGui PartyFinderGui { get; private set; } = null!;
     [PluginService] internal static IGameInteropProvider GameInteropProvider { get; private set; } = null!;
+    [PluginService] internal static INotificationManager Notifications { get; private set; } = null!;
 
-    // This build's own version (upstream reads it from the assembly); the release workflow reads the csproj's.
-    internal const string Version = "7.5.8.4";
+    internal static readonly string Version = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? "0.0.0.0";
 
     private const string CommandName = "/pfchecker";
     private const string AltCommandName = "/pcr";
@@ -46,19 +46,11 @@ public sealed class Plugin : IAsyncDalamudPlugin
 
     private const string LogoResource = "PassportCheckerReborn.Resources.PCR_Icon.png";
 
-    internal static Configuration Configuration { get; private set; } = null!;
-
-    /// <summary>
-    /// Whether the game is the Korean client. Dalamud's <see cref="ClientLanguage"/> enum has no
-    /// Korean entry, so this is detected from game data (see <see cref="DetectKoreanClient"/>).
-    /// Tomestone.gg has no Korean data, so its features are disabled when this is true.
-    /// </summary>
-    public static bool IsKoreanClient { get; private set; }
+    internal static ConfigStore Settings { get; private set; } = null!;
+    internal static Configuration Configuration => Settings.Config;
 
     public readonly WindowSystem WindowSystem = new("PassportCheckerReborn");
-    private readonly WindowAppearanceStore windowAppearance = new();
-    private bool windowAppearancePending;
-    private bool uiFontsPreloaded;
+    private readonly M3WindowAppearanceStore windowAppearance = new();
     private SettingsWindow SettingsWindow { get; set; } = null!;
     private MemberInfoWindow MemberInfoWindow { get; set; } = null!;
     private PartyListWindow PartyListWindow { get; set; } = null!;
@@ -68,14 +60,12 @@ public sealed class Plugin : IAsyncDalamudPlugin
     internal FFLogsService FFLogsService { get; private set; } = null!;
     internal CidCache CidCache { get; private set; } = null!;
     internal BlacklistCache BlacklistCache { get; private set; } = null!;
-    internal PlayerTrackService PlayerTrackService { get; private set; } = null!;
 
     internal LogMessageHook LogMessages { get; private set; } = null!;
     internal CharaCardRequester CharaCards { get; private set; } = null!;
     internal PartyMonitor PartyMonitor { get; private set; } = null!;
     internal BlacklistMonitor BlacklistMonitor { get; private set; } = null!;
     internal PartyFinderManager PartyFinderManager { get; private set; } = null!;
-    internal KnownPlayerService KnownPlayerService { get; private set; } = null!;
 
     internal TimeSortTweak TimeSort { get; private set; } = null!;
     internal PageSizeTweak PageSize { get; private set; } = null!;
@@ -86,16 +76,12 @@ public sealed class Plugin : IAsyncDalamudPlugin
 
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
-        Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
-        Configuration.Migrate();
-        Configuration.WindowOpacities = WindowAppearanceStore.NormalizeOpacities(Configuration.WindowOpacities);
-        Configuration.WindowBlurs = WindowAppearanceStore.NormalizeBlurs(Configuration.WindowBlurs);
+        Settings = ConfigStore.Load(PluginInterface.ConfigFile.FullName);
 
         M3.ElementBaseline = M3Appearance.StandardElementBaseline;
-        M3.Initialize(PluginInterface, Configuration);
+        M3.Initialize(PluginInterface, Configuration.Interface);
 
-        // Text given to the library's widgets (rows, cards, buttons, tooltips) goes through our translation.
-        M3Fork.Localize = Loc.T;
+        M3Localization.SetTranslator(Loc.T); // Fork
 
         M3Brand.Name = "Passport Checker Reborn";
         M3Brand.Version = Version;
@@ -111,10 +97,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
 
         await Framework.RunOnFrameworkThread(() =>
         {
-            // Detect the client and apply first-launch language / KR defaults (needs game data).
-            IsKoreanClient = DetectKoreanClient();
-            ApplyClientLanguageDefaults();
-            Loc.Language = Configuration.Language;
+            ApplyClientLanguage(); // Fork
 
             LogMessages = new LogMessageHook();
             CharaCards = new CharaCardRequester(this);
@@ -142,7 +125,7 @@ public sealed class Plugin : IAsyncDalamudPlugin
 
             CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
             {
-                HelpMessage = Loc.T("Open Passport Checker Reborn menu.")
+                HelpMessage = Loc.T("Open Passport Checker Reborn menu. Add cfg to read or change settings.")
             });
             CommandManager.AddHandler(AltCommandName, new CommandInfo(OnCommand)
             {
@@ -153,13 +136,17 @@ public sealed class Plugin : IAsyncDalamudPlugin
                 HelpMessage = Loc.T("Toggle the Party List Overlay on or off.")
             });
 
+            BuildSettingReactions();
+            RestoreWindowAppearance();
+            Settings.Changed += OnSettingChanged;
+            configIpc = new ConfigIpc(PluginInterface, Settings);
+            PluginInterface.ActivePluginsChanged += OnActivePluginsChanged;
+            Framework.Update += OnFrameworkUpdate;
+
             PluginInterface.UiBuilder.Draw += ManageWindowStates;
             PluginInterface.UiBuilder.Draw += DrawWindows;
             PluginInterface.UiBuilder.OpenMainUi += ToggleMainUi;
-
-            // The main window IS the settings window, so wire the installer's config (gear) button to it too —
-            // without this Dalamud reports "plugin does not register a config UI callback".
-            PluginInterface.UiBuilder.OpenConfigUi += ToggleMainUi;
+            PluginInterface.UiBuilder.OpenConfigUi += ToggleMainUi; // Fork: the installer's gear button
         });
     }
 
@@ -172,10 +159,11 @@ public sealed class Plugin : IAsyncDalamudPlugin
             PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
             PluginInterface.UiBuilder.OpenConfigUi -= ToggleMainUi;
 
-            if (windowAppearance.Sync(WindowSystem, Configuration.WindowOpacities, Configuration.WindowBlurs) || windowAppearancePending)
-            {
-                Configuration.Save();
-            }
+            Framework.Update -= OnFrameworkUpdate;
+            PluginInterface.ActivePluginsChanged -= OnActivePluginsChanged;
+            configIpc?.Dispose();
+            Settings.Changed -= OnSettingChanged;
+            windowAppearance.Flush(WindowSystem, windowOpacities, windowBlurs, StoreWindowAppearance);
 
             WindowSystem.RemoveAllWindows();
 
@@ -196,10 +184,12 @@ public sealed class Plugin : IAsyncDalamudPlugin
             CommandManager.RemoveHandler(CommandName);
             CommandManager.RemoveHandler(AltCommandName);
             CommandManager.RemoveHandler(PartyListCommandName);
+
+            Settings.Flush();
+            CidCache?.Dispose();
+            BlacklistCache?.Dispose();
         });
 
-        CidCache?.Dispose();
-        BlacklistCache?.Dispose();
         PlayerTrackService?.Dispose();
         TomestoneService?.Dispose();
         FFLogsService?.Dispose();
@@ -207,19 +197,28 @@ public sealed class Plugin : IAsyncDalamudPlugin
 
     private void OnCommand(string command, string args)
     {
+        var arguments = args.Trim();
+        if (arguments.Equals("cfg", StringComparison.OrdinalIgnoreCase) || arguments.StartsWith("cfg ", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var line in ConfigCommand.Run(Settings, arguments[3..]))
+            {
+                ChatGui.Print($"[PassportChecker] {line}");
+            }
+
+            return;
+        }
+
         ToggleMainUi();
     }
 
     private void OnPartyListCommand(string command, string args)
     {
-        Configuration.ShowPartyListOverlay = !Configuration.ShowPartyListOverlay;
-        Configuration.Save();
-        ChatGui.Print($"[PassportChecker] {Loc.T(Configuration.ShowPartyListOverlay ? "Party List Overlay shown" : "Party List Overlay hidden")}.");
+        Settings.Set(ShowPartyList, !Configuration.PartyList.Show);
+        ChatGui.Print($"[PassportChecker] {Loc.T(Configuration.PartyList.Show ? "Party List Overlay shown" : "Party List Overlay hidden")}.");
     }
 
     public void ToggleMainUi()
     {
-        // Folded into its bar, the window is restored rather than closed.
         if (SettingsWindow is { IsOpen: true, IsMinimized: true })
         {
             SettingsWindow.Restore();
@@ -229,123 +228,27 @@ public sealed class Plugin : IAsyncDalamudPlugin
         SettingsWindow.Toggle();
     }
 
-    /// <summary>
-    /// Auto-detects the UI language from the client on first launch, and always keeps Tomestone
-    /// disabled on the Korean client (Tomestone.gg has no Korean data).
-    /// </summary>
-    private void ApplyClientLanguageDefaults()
-    {
-        var changed = false;
-
-        if (!Configuration.LanguageAutoDetected)
-        {
-            Configuration.Language = IsKoreanClient ? PluginLanguage.Korean : PluginLanguage.English;
-            Configuration.LanguageAutoDetected = true;
-            changed = true;
-        }
-
-        if (IsKoreanClient && Configuration.EnableTomestoneIntegration)
-        {
-            Configuration.EnableTomestoneIntegration = false;
-            changed = true;
-        }
-
-        if (changed)
-        {
-            Configuration.Save();
-        }
-    }
-
-    /// <summary>
-    /// Returns <c>true</c> when running on the Korean client. Dalamud's <see cref="ClientLanguage"/>
-    /// enum has no Korean value, so we detect it from game data: on the KR client the "English"
-    /// Excel sheet actually returns Korean text, so Hangul in the English ContentFinderCondition
-    /// names means this is the KR client.
-    /// </summary>
-    private static bool DetectKoreanClient()
-    {
-        try
-        {
-            var sheet = DataManager.GetExcelSheet<ContentFinderCondition>(ClientLanguage.English);
-            var sampled = 0;
-            foreach (var row in sheet)
-            {
-                var name = row.Name.ToString();
-                if (string.IsNullOrEmpty(name))
-                {
-                    continue;
-                }
-
-                if (ContainsHangul(name))
-                {
-                    return true;
-                }
-
-                if (++sampled >= 40)
-                {
-                    break;
-                }
-            }
-        }
-        catch (System.Exception ex)
-        {
-            Log.Warning(ex, "[PassportCheckerReborn] Failed to detect client language.");
-        }
-
-        return false;
-    }
-
-    private static bool ContainsHangul(string text)
-    {
-        foreach (var c in text)
-        {
-            if ((c >= '가' && c <= '힣')   // Hangul syllables
-                || (c >= 'ᄀ' && c <= 'ᇿ') // Hangul Jamo
-                || (c >= '㄰' && c <= '㆏')) // Hangul compatibility Jamo
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private void DrawWindows()
     {
         M3Appearance.ApplyDensity();
         M3.BeginFrame();
-
-        // Hangul fonts take seconds to build; start them on the first frame so they're ready before a window opens.
-        if (!uiFontsPreloaded)
-        {
-            uiFontsPreloaded = true;
-            M3Fork.PreloadFonts();
-        }
-
-        if (windowAppearance.Sync(WindowSystem, Configuration.WindowOpacities, Configuration.WindowBlurs))
-        {
-            windowAppearancePending = true;
-        }
-
+        PreloadFonts(); // Fork
+        windowAppearance.Update(WindowSystem, windowOpacities, windowBlurs, StoreWindowAppearance);
         WindowSystem.Draw();
-        if (windowAppearancePending && !ImGui.IsAnyItemActive())
-        {
-            windowAppearancePending = false;
-            Configuration.Save();
-        }
+        Settings.ReportUi(ImGui.IsAnyItemActive());
     }
 
     private void ManageWindowStates()
     {
         var cfg = Configuration;
 
-        MemberInfoWindow.IsOpen = cfg.ShowMemberInfoOverlay && PartyFinderManager.IsDetailOpen;
-        JobFilterWindow.IsOpen = cfg.EnableOneClickJobFilter && PartyFinderManager.IsListOpen;
+        MemberInfoWindow.IsOpen = cfg.Overlays.ShowMemberInfo && PartyFinderManager.IsDetailOpen;
+        JobFilterWindow.IsOpen = cfg.PartyFinder.JobFilterButton && PartyFinderManager.IsListOpen;
 
-        PartyListWindow.IsOpen = cfg.ShowPartyListOverlay
-            && (cfg.EnableFFLogsIntegrationOverlay || cfg.EnableTomestoneIntegration)
+        PartyListWindow.IsOpen = cfg.PartyList.Show
+            && (cfg.FFLogs.Enabled || cfg.Tomestone.Enabled)
             && PartyMonitor.IsInParty()
-            && !(cfg.HidePartyListInDuty && Condition[ConditionFlag.BoundByDuty])
-            && !(cfg.HidePartyListInCombat && Condition[ConditionFlag.InCombat]);
+            && !(cfg.PartyList.HideInDuty && Condition[ConditionFlag.BoundByDuty])
+            && !(cfg.PartyList.HideInCombat && Condition[ConditionFlag.InCombat]);
     }
 }

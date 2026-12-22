@@ -1,5 +1,6 @@
 using Dalamud.Interface.Utility.Raii;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using PassportCheckerReborn.Config;
 using PassportCheckerReborn.Integrations.FFLogs;
 using PassportCheckerReborn.Integrations.Tomestone;
 using PassportCheckerReborn.Players;
@@ -9,29 +10,22 @@ using System.Numerics;
 
 namespace PassportCheckerReborn.Windows;
 
-/// <summary>
-/// An overlay window that shows FFLogs parse data for current party members,
-/// attached to the in-game Party Members UI element (_PartyList) or as a free-floating window.
-/// </summary>
 public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Info##PFCheckerPartyList", LockedFlags)
 {
-    // Unbound: the user can move the window. Otherwise it is locked beside the party list.
     private const ImGuiWindowFlags FreeFlags = ImGuiWindowFlags.NoTitleBar
         | ImGuiWindowFlags.NoScrollbar
         | ImGuiWindowFlags.AlwaysAutoResize;
 
     private const ImGuiWindowFlags LockedFlags = FreeFlags | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove;
 
-    // The normal party list, then the cross-world one.
     private static readonly string[] PartyListAddons = ["_PartyList", "_CrossWorldPartyList"];
+
+    private static readonly ConfigSetting<bool> ShowSetting = ConfigSchema.Get<bool>(PartyListConfig.Node, nameof(PartyListConfig.Show));
 
     private readonly Plugin plugin = plugin;
 
-    // The party the results below belong to, taken from PartyMonitor when the lookup context changes.
     private IReadOnlyList<PartyMemberInfo> members = [];
 
-    // Results by row in members. A lookup applies its results only if lookupSerial is still the one it started
-    // under, so one that finishes after the party or the duty changed can't overwrite the new results.
     private Dictionary<int, EncounterParseResult?> fflogsResults = [];
     private Dictionary<int, TomestoneCharacterInfo?> tomestoneResults = [];
     private bool fflogsLoading;
@@ -49,20 +43,15 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
     private string[] dutyKeys = [];
     private int selectedDutyIndex;
 
-    // Cached overlay size from the previous frame, used for Left and Above positioning.
     private Vector2 lastWindowSize = new(310, 200);
 
-    // Plugin.ManageWindowStates opens this while in a party; it draws while there is a party to show or the
-    // party list is on screen.
     public override unsafe bool DrawConditions()
     {
         return plugin.PartyMonitor.Members.Count > 0 || FindPartyListAddon() != null;
     }
 
-    // M3Window pushes the theme (at M3Window.DefaultDensity) around this.
     protected override void PreDrawThemed()
     {
-        // An overlay pinned or made click-through (e.g. from Dalamud's window menu) can't be undone from here.
         AllowPinning = false;
         AllowClickthrough = false;
         if (IsPinned || IsClickthrough)
@@ -71,7 +60,7 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
             IsClickthrough = false;
         }
 
-        var position = Plugin.Configuration.PartyListOverlayPosition;
+        var position = Plugin.Configuration.PartyList.Position;
         if (position == PartyListOverlayPosition.Unbound)
         {
             Flags = FreeFlags;
@@ -112,7 +101,6 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
         switch (position)
         {
             case PartyListOverlayPosition.Left:
-                // Anchored by its top-right corner, so the window grows leftward and never covers the party list.
                 var right = MathF.Min(MathF.Max(left - 10f, viewport.Pos.X + lastWindowSize.X), viewport.Pos.X + viewport.Size.X);
                 ImGui.SetNextWindowPos(new Vector2(right, top), ImGuiCond.Always, new Vector2(1f, 0f));
                 Position = null;
@@ -152,8 +140,7 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
         if (OverlayWidgets.PartyHeader(string.IsNullOrWhiteSpace(dutyName) ? null : dutyName,
                 Loc.T("Hide the party list overlay. Turn it back on in settings or with /pcrparty.")))
         {
-            cfg.ShowPartyListOverlay = false;
-            cfg.Save();
+            Plugin.Settings.Set(ShowSetting, false);
             return;
         }
 
@@ -178,7 +165,7 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
         }
 
         // Manual mode: the party is looked up only from these buttons.
-        if (!cfg.PartyListAutoLookup)
+        if (!cfg.PartyList.AutoLookup)
         {
             ImGui.Dummy(new Vector2(0f, M3.Space1));
             var (tomestone, fflogs) = OverlayWidgets.LookupButtons(cfg, tomestoneLoading, fflogsLoading);
@@ -228,7 +215,7 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
         tomestone = false;
         fflogs = false;
 
-        if (!tomestoneLoading && cfg.EnableTomestoneIntegration && cfg.HasTomestoneKey())
+        if (!tomestoneLoading && cfg.Tomestone.Enabled && cfg.Tomestone.HasKey)
         {
             foreach (var result in tomestoneResults.Values)
             {
@@ -240,7 +227,7 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
             }
         }
 
-        if (!fflogsLoading && cfg.EnableFFLogsIntegrationOverlay && cfg.HasFFLogsCredentials())
+        if (!fflogsLoading && cfg.FFLogs.Enabled && cfg.FFLogs.HasCredentials)
         {
             foreach (var result in fflogsResults.Values)
             {
@@ -257,9 +244,8 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
 
     private void DrawMemberTable(Configuration cfg)
     {
-        // A service's column appears once its lookup has returned.
-        var hasTomestone = cfg.EnableTomestoneIntegration && cfg.HasTomestoneKey() && tomestoneResults.Count > 0;
-        var hasFFLogs = cfg.EnableFFLogsIntegrationOverlay && cfg.HasFFLogsCredentials() && fflogsResults.Count > 0;
+        var hasTomestone = cfg.Tomestone.Enabled && cfg.Tomestone.HasKey && tomestoneResults.Count > 0;
+        var hasFFLogs = cfg.FFLogs.Enabled && cfg.FFLogs.HasCredentials && fflogsResults.Count > 0;
         if (!OverlayWidgets.BeginMemberTable("##PartyMemberTable", hasTomestone, hasFFLogs))
         {
             return;
@@ -279,7 +265,7 @@ public partial class PartyListWindow(Plugin plugin) : M3Window("Party Member Inf
         ImGui.TableNextRow();
 
         ImGui.TableNextColumn();
-        if (cfg.ShowPartyJobIcons)
+        if (cfg.Overlays.ShowJobIcons)
         {
             OverlayWidgets.JobIcon(member.JobAbbreviation);
             ImGui.SameLine();

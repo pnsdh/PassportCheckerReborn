@@ -22,7 +22,6 @@ public partial class PartyListWindow
     // The duty picker's selection as an internal English key, or null for "(None)".
     private string? SelectedDutyName => selectedDutyIndex > 0 && selectedDutyIndex < dutyKeys.Length ? dutyKeys[selectedDutyIndex] : null;
 
-    // The duty Tomestone is asked about: the selection, otherwise the PF listing's.
     private string? TomestoneDutyName => SelectedDutyName ?? plugin.PartyFinderManager.LookupDutyName;
 
     // The duty FFLogs is asked about: the selection, otherwise the PF listing's.
@@ -86,7 +85,7 @@ public partial class PartyListWindow
     private void UpdateLookupContext(Configuration cfg)
     {
         var monitor = plugin.PartyMonitor;
-        var auto = cfg.PartyListAutoLookup;
+        var auto = cfg.PartyList.AutoLookup;
         var (ffDutyId, ffDuty) = auto ? (0u, null) : FFLogsDuty;
         var context = new LookupContext(monitor.Version, SelectedDutyName, auto, auto ? null : TomestoneDutyName, ffDutyId, ffDuty);
         if (lookupContext == context)
@@ -105,12 +104,12 @@ public partial class PartyListWindow
 
         if (auto && members.Count > 0)
         {
-            if (cfg.EnableFFLogsIntegrationOverlay && cfg.HasFFLogsCredentials())
+            if (cfg.FFLogs.Enabled && cfg.FFLogs.HasCredentials)
             {
                 LookUpFFLogs();
             }
 
-            if (cfg.EnableTomestoneIntegration && cfg.HasTomestoneKey())
+            if (cfg.Tomestone.Enabled && cfg.Tomestone.HasKey)
             {
                 LookUpTomestone();
             }
@@ -190,10 +189,6 @@ public partial class PartyListWindow
         });
     }
 
-    /// <summary>
-    /// Fetches Tomestone character info for all party members in a batch, for the given duty's
-    /// encounter-specific data.
-    /// </summary>
     private async Task LookUpTomestoneAsync(IReadOnlyList<PartyMemberInfo> party, string? dutyName, int serial)
     {
         var results = new Dictionary<int, TomestoneCharacterInfo?>();

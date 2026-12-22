@@ -114,10 +114,10 @@ public sealed class KnownPlayerService : IDisposable
         var cfg = Plugin.Configuration;
         return source switch
         {
-            KnownPlayerSource.Friend => cfg.HighlightFriends,
-            KnownPlayerSource.FreeCompany => cfg.HighlightFreeCompanyMembers,
-            KnownPlayerSource.Linkshell => cfg.HighlightLinkshellMembers,
-            KnownPlayerSource.CrossWorldLinkshell => cfg.HighlightCrossWorldLinkshellMembers,
+            KnownPlayerSource.Friend => cfg.KnownPlayers.Friends,
+            KnownPlayerSource.FreeCompany => cfg.KnownPlayers.FreeCompany,
+            KnownPlayerSource.Linkshell => cfg.KnownPlayers.Linkshell,
+            KnownPlayerSource.CrossWorldLinkshell => cfg.KnownPlayers.CrossWorldLinkshell,
             _ => false,
         };
     }

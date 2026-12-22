@@ -1,68 +1,35 @@
+using PassportCheckerReborn.Config;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
-using System.Text.Json.Serialization;
-using System.Threading.Tasks;
+using System.Text.Json;
 
 namespace PassportCheckerReborn.Players;
 
-/// <summary>
-/// Persistent cache that maps player Content IDs to their last-known name and world.
-/// Stored as a JSON file in the plugin configuration directory so resolved names
-/// survive plugin reloads and game restarts.
-///
-/// <para>
-/// A player's Content ID is stable even when they change their character name or
-/// home world, so cached entries may become stale. The cache is therefore treated as
-/// a <em>fallback</em>: any fresh data obtained from PF listing packets or a
-/// CharaCard (adventure plate) response always overwrites an existing entry.
-/// </para>
-/// </summary>
 public sealed class CidCache : IDisposable
 {
-    private readonly string filePath;
+    private readonly ConfigSiblingFile file;
 
     // ConcurrentDictionary: read on the framework/UI thread and written from the background name-resolution
-    // task; Save() also enumerates it. Read-modify-writes (Set/MarkVerifyAttempt) aren't atomic across the
+    // task; Serialize() also enumerates it. Read-modify-writes (Set/MarkVerifyAttempt) aren't atomic across the
     // TryGetValue+assign pair, but a raced merge just loses a history entry — it can never corrupt the map.
     private readonly ConcurrentDictionary<ulong, CidCacheEntry> entries = new();
     private volatile bool dirty;
-
-    // Disk writes and deletes run one after another on a background task chain (see Enqueue).
-    private readonly object ioLock = new();
-    private Task ioChain = Task.CompletedTask;
+    private volatile bool saveRequested;
 
     /// <summary>Maximum number of previous names retained per entry.</summary>
     private const int MaxPreviousNames = 10;
 
-    private static readonly System.Text.Json.JsonSerializerOptions JsonOptions = new()
-    {
-        // Not indented: the cache can hold tens of thousands of entries.
-        WriteIndented = false,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters = { new JsonStringEnumConverter() },
-    };
-
     public CidCache()
     {
-        filePath = Path.Combine(
-            Plugin.PluginInterface.GetPluginConfigDirectory(),
-            "cid_cache.json");
-
+        file = new ConfigSiblingFile(Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "cid_cache.json"), 1, "saved player names", Serialize,
+            serializeInBackground: true);
         Load();
     }
 
-    // ── Public API ────────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Returns the number of entries currently held in the cache.
-    /// </summary>
     public int Count => entries.Count;
 
-    /// <summary>
-    /// Attempts to retrieve the cached entry for the given Content ID.
-    /// </summary>
     public bool TryGet(ulong contentId, out CidCacheEntry? entry)
         => entries.TryGetValue(contentId, out entry);
 
@@ -205,136 +172,68 @@ public sealed class CidCache : IDisposable
     }
 
     /// <summary>
-    /// Removes every cached entry and deletes the on-disk cache file. Backs the settings "clear cached
+    /// Removes every cached entry and deletes the file with every copy kept of it. Backs the settings "clear cached
     /// names" action so the user can wipe stored name/world/history data on demand (the cache is otherwise
     /// kept indefinitely by design, since a Content ID's last-known name never expires).
     /// </summary>
     public void Clear()
     {
-        lock (ioLock)
-        {
-            entries.Clear();
-            dirty = false;
-        }
-
-        // Queued behind any pending write, so an earlier save can't recreate the file after the delete.
-        Enqueue(() =>
-        {
-            if (File.Exists(filePath))
-            {
-                File.Delete(filePath);
-            }
-
-            Plugin.Log.Information("[CidCache] Cleared all cached names.");
-        });
+        entries.Clear();
+        dirty = false;
+        saveRequested = false;
+        file.Erase();
+        Plugin.Log.Information("[CidCache] Cleared all cached names.");
     }
 
     /// <summary>
-    /// Flushes any pending changes to disk. No-op if the cache is not dirty. The snapshot is taken here, but
-    /// serialising and writing (megabytes for a large cache) happen on a background task, so calling this
-    /// from the framework thread (e.g. when the Party Finder detail closes) doesn't hitch a frame.
+    /// Asks for pending changes to be written; the next <see cref="Update"/> does it. Called from the framework thread
+    /// and from the background resolve task, while the file's timer belongs to the framework thread.
     /// </summary>
     public void Save()
     {
-        if (!dirty)
-        {
-            return;
-        }
-
-        // Save runs from both the framework thread and the background resolve task. Taking the snapshot and
-        // queueing it under the queue's lock keeps the writes in snapshot order, so an older snapshot can never
-        // land after a newer one (or after Clear's delete) and overwrite it.
-        lock (ioLock)
+        if (dirty)
         {
             dirty = false;
-
-            // JSON doesn't allow integer keys, so the Content ID is rendered as a decimal string. Entries are
-            // immutable records, so the snapshot can be serialised later on another thread.
-            var snapshot = new Dictionary<string, CidCacheEntry>(entries.Count);
-            foreach (var (id, entry) in entries)
-            {
-                snapshot[id.ToString()] = entry;
-            }
-
-            Enqueue(() =>
-            {
-                // Write to a temporary file and swap it in, so an interrupted write can't leave a truncated cache.
-                var json = System.Text.Json.JsonSerializer.Serialize(snapshot, JsonOptions);
-                var tempPath = filePath + ".tmp";
-                File.WriteAllText(tempPath, json);
-                File.Move(tempPath, filePath, overwrite: true);
-                Plugin.Log.Debug($"[CidCache] Saved {snapshot.Count} entries to disk.");
-            });
+            saveRequested = true;
         }
     }
 
-    // ── IDisposable ───────────────────────────────────────────────────────────
+    public void Update(long now)
+    {
+        if (saveRequested)
+        {
+            saveRequested = false;
+            file.MarkChanged();
+        }
+
+        file.Update(now);
+    }
 
     public void Dispose()
     {
         Save();
-
-        // Finish the queued writes before the plugin unloads.
-        try
-        {
-            ioChain.Wait(TimeSpan.FromSeconds(5));
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.Warning(ex, "[CidCache] Waiting for pending CID cache writes failed.");
-        }
+        Update(0);
+        file.Flush();
     }
 
-    // ── Private helpers ───────────────────────────────────────────────────────
-
-    /// <summary>Runs <paramref name="io"/> after every previously queued disk operation, off the calling thread.</summary>
-    private void Enqueue(Action io)
+    private string Serialize()
     {
-        lock (ioLock)
-        {
-            ioChain = ioChain.ContinueWith(_ =>
-            {
-                try
-                {
-                    io();
-                }
-                catch (Exception ex)
-                {
-                    Plugin.Log.Warning(ex, "[CidCache] Disk operation failed.");
-                }
-            }, TaskScheduler.Default);
-        }
+        return JsonSerializer.Serialize(entries);
     }
 
     private void Load()
     {
-        try
+        if (file.Load<Dictionary<string, CidCacheEntry>>() is not { } saved)
         {
-            if (!File.Exists(filePath))
-            {
-                return;
-            }
-
-            var json = File.ReadAllText(filePath);
-            var deserialised = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, CidCacheEntry>>(json, JsonOptions);
-            if (deserialised == null)
-            {
-                return;
-            }
-
-            foreach (var (key, entry) in deserialised)
-            {
-                if (ulong.TryParse(key, out var contentId) && contentId != 0)
-                {
-                    entries[contentId] = entry;
-                }
-            }
-
-            Plugin.Log.Debug($"[CidCache] Loaded {entries.Count} entries from disk.");
+            return;
         }
-        catch (Exception ex)
+
+        foreach (var (key, entry) in saved)
         {
-            Plugin.Log.Warning(ex, "[CidCache] Failed to load CID cache.");
+            if (ulong.TryParse(key, out var contentId) && contentId != 0 && !string.IsNullOrEmpty(entry?.Name))
+            {
+                entries[contentId] = entry;
+            }
         }
     }
 }

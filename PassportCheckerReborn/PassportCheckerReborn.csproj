@@ -2,7 +2,7 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
     <Description>Alternative to PFFinder.</Description>
-    <Version>7.5.8.4</Version>
+    <Version>7.5.8.5</Version>
     <PackageProjectUrl>https://github.com/pnsdh/PassportCheckerReborn</PackageProjectUrl>
     <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
     <IsPackable>false</IsPackable>
@@ -39,7 +39,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Resources\PCR_Icon.png" />
+    <EmbeddedResource Include="Resources\PCR_Icon.png" LogicalName="PassportCheckerReborn.Resources.PCR_Icon.png" />
   </ItemGroup>
 
   <ItemGroup>
@@ -48,8 +48,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <AdditionalFiles Include="BannedSymbols.txt" />
-    <!-- In place of upstream's RebornMaterial package: the pnsdh fork (Hangul fonts, translatable strings), a git submodule. -->
-    <ProjectReference Include="..\lib\RebornMaterial\RebornMaterial\RebornMaterial.csproj" />
+    <PackageReference Include="RebornMaterial" Version="7.5.8.28" />
   </ItemGroup>
 
     <!-- Keep referenced DLLs out of the output: Dalamud provides everything else the plugin uses. -->
